@@ -48,7 +48,9 @@ Check, in order:
   `node --experimental-strip-types apps/android-native/tools/phone-fixture.ts /tmp/fixture.json`. Then run
   `./gradlew :protocol:test -Ddusk.fixture=/tmp/fixture.json` in `apps/android-native`.
 - Instrumented, on an emulator or a phone: start the fixture with `PHONE_HOST=10.0.2.2 LINK_OUT=/tmp/link.txt`, then
-  run `tools/ci-emulator.sh <apk dir> <out dir> /tmp/link.txt`. Screenshots land in `<out dir>/shots`.
+  run `tools/ci-emulator.sh <apk dir> <out dir> /tmp/link.txt`. Screenshots land in `<out dir>/shots`. On CI, a push
+  whose commit message contains `[shots]` commits them to `docs/native-android/screenshots`: home and chat in each
+  preset, the + picker over the open keyboard, a sent message, settings and appearance.
 
 ## What comes next
 
