@@ -300,7 +300,7 @@ private fun Conversation(
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
         }
 
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().onSizeChanged { composerHeight = it.height }) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
             if (list.firstVisibleItemIndex > 3) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { scope.launch { list.animateScrollToItem(0) } }, size = 40)
             }

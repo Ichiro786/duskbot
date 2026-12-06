@@ -23,13 +23,13 @@ Verification column:
 | 8 | Quiet resume, presence | Partial | Notices while backgrounded become notifications | Presence beats | CI build only |
 | 9 | Account sign-in, cloud picker | Not built | | The account service is not live (`mobile-readiness.md`) | |
 | 10 | AI data consent | Not built | | First-run consent screen | |
-| 11 | Home | Partial | Pinned carousel (AMOLED), grid (Tonal), dense list (Ink); sections, rooms, unread, working, waiting; long-press pin/unpin and mark read/unread | Drag reorder, collapsible sections, pull to refresh, open on desktop | emulator |
+| 11 | Home | Partial | Pinned carousel (AMOLED); Chats list with cookie pinned bots, segmented rows, unread counts and folders that open and close (Tonal); dense list (Ink); sections, rooms, unread, working, waiting; long-press pin/unpin and mark read/unread | Drag reorder, pull to refresh, open on desktop | emulator |
 | 12 | Search | Done | Every conversation through `/api/search`; a hit opens its conversation and highlights the message | Recent searches | emulator (search screen) |
 | 13 | New bot | Done | Name, colour, body with a live preview | | CI build only |
-| 14 | Chat | Partial | History with paging back, streaming, markdown (headings, lists, tasks, quotes, tables, code with highlighting and copy), tool lines, stop, failed sends with retry and discard | Thinking blocks, digests, steer and queued messages | unit (markdown), emulator (history, send) |
+| 14 | Chat | Partial | History with paging back, session labels, streaming, markdown (headings, lists, tasks, quotes, tables, code with highlighting and copy), tool steps folded into an expandable chip, stop, failed sends with retry and discard | Thinking blocks, digests, steer and queued messages | unit (markdown, timeline), emulator (history, send) |
 | 15 | Conversations per bot | Done | Switcher sheet, new, rename, delete, open from search or profile | | CI build only |
 | 16 | Rooms | Partial | Room transcript with speakers, send, stop | @mentions menu, member list | CI build only |
-| 17 | Message actions | Partial | Copy, reply, edit and resend (own messages), share | Pin, react, regenerate, report, read aloud, select text, swipe to reply | CI build only |
+| 17 | Message actions | Partial | Copy, reply, edit and resend (own messages), share, read aloud; copy, read aloud, share and more under the newest reply | Pin, react, regenerate, report, select text, swipe to reply | emulator (reply actions) |
 | 18 | Chat menu | Not built | | Find in chat, model picker, copy or share the chat | |
 | 19 | Composer | Partial | Draft per conversation, dictation (RecognizerIntent), send, stop, reply and edit context | Slash commands, mentions, voice call | emulator (focus, keyboard, send) |
 | 20 | Attach | Done | Photo Picker, camera (permission + FileProvider), files (SAF); 50 MB limit; per-file progress and errors; image previews | | emulator (picker opens and keeps the keyboard), CI build only (uploads) |
@@ -53,6 +53,7 @@ Native-only rows from the brief:
 |---|---|---|
 | AMOLED Pixel default on a fresh install | Done | unit (`AppearanceTest`), emulator screenshots |
 | Three presets from one architecture | Done | emulator screenshots of each preset |
+| Every preset in every colour mode (System, Light, Dark, AMOLED Black) | Done: style and colours are separate settings | unit (`AppearanceTest`), emulator screenshots of Tonal in Light and Black and AMOLED Pixel in Light |
 | Appearance persisted in DataStore, never reset on update | Done: only keys the person sets are written | unit (defaults) |
 | Real backdrop blur | Done: Haze 1.6, RenderEffect on API 31+ | emulator screenshots |
 | Keyboard and + fix | Done | emulator (`ComposerKeyboardTest`, `JourneyTest`) |

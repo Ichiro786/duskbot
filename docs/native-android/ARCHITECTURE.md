@@ -68,8 +68,10 @@ MainActivity ──> AppRoot(model) ──> NavHost (screens)
 - **Theme**: `DuskTheme` picks the colour scheme in this order: a chosen skin, then Material You (API 31+), then the
   preset's fallback scheme. Black mode, and AMOLED Pixel in any dark mode, paint pure `#000` grounds.
   `LocalDusk` carries the preset's bubble colours and glass tints. The text size scales `LocalDensity.fontScale`.
-- **Presets**: AMOLED Pixel (the fresh-install default: true black, a pinned-bot carousel, tonal bubbles), Tonal
-  Expressive (a cards grid, tonal surfaces) and Quiet Ink (dense hairline lists, flat bot text). The screens are shared
+- **Presets**: AMOLED Pixel (the fresh-install default: a pinned-bot carousel, tonal bubbles), Tonal Expressive (a
+  Chats list of segmented rows, cookie-shaped pinned bots, folders, unbubbled replies under a flat app bar) and Quiet
+  Ink (dense hairline lists, flat bot text). A preset is layout and style only: the colour mode (System, Light, Dark
+  or Black) is a separate setting, so every preset works in every mode. The screens are shared
   and read `LocalDusk.current.preset` only where the layout differs.
 - **Glass**: `Modifier.glass` blurs whatever the screen's `hazeSource` draws behind it, using Haze 1.6 and RenderEffect
   on API 31+. Older phones get the tint alone.

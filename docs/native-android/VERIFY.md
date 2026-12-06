@@ -33,7 +33,7 @@ Check, in order:
    close them, and the keyboard is still there.
 4. **Attachments**: send a photo, a camera shot and a file, then open the photo full screen and save the file back.
 5. **Conversations**: use the switcher in the chat header to start, rename and delete a conversation.
-6. **Appearance**: switch between the three presets and the System/Light/Dark/Black modes, then choose a skin.
+6. **Appearance**: switch between the three styles, and try each in System, Light, Dark and Black, then choose a skin.
    Force-stop the app and reopen it: every choice is still there.
 7. **Offline**: stop the workspace. A banner counts down to the next try and **Retry** tries at once. Start the
    workspace again and the app reconnects by itself.
@@ -50,7 +50,8 @@ Check, in order:
 - Instrumented, on an emulator or a phone: start the fixture with `PHONE_HOST=10.0.2.2 LINK_OUT=/tmp/link.txt`, then
   run `tools/ci-emulator.sh <apk dir> <out dir> /tmp/link.txt`. Screenshots land in `<out dir>/shots`. On CI, a push
   whose commit message contains `[shots]` commits them to `docs/native-android/screenshots`: home and chat in each
-  preset, the + picker over the open keyboard, a sent message, settings and appearance.
+  preset, Tonal in Light and Black, AMOLED Pixel in Light, the + picker over the open keyboard, a sent message, settings,
+  appearance, a profile and search.
 
 ## What comes next
 
