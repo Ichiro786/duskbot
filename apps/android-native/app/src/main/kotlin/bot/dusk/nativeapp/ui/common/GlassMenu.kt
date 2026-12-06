@@ -95,6 +95,23 @@ val LocalMenus = staticCompositionLocalOf { Menus() }
 /** Remembers where this element sits on screen, for a menu to open beside it. */
 fun Modifier.menuAnchor(onBounds: (Rect) -> Unit): Modifier = onGloballyPositioned { onBounds(it.boundsInRoot()) }
 
+/**
+ * A frosted menu beside the element this is placed in, opened each time [expanded] turns true. The menu layer owns it from
+ * then, so [onDismiss] runs as it opens.
+ */
+@Composable
+fun GlassDropdown(expanded: Boolean, onDismiss: () -> Unit, tag: String = "menu.glass", entries: () -> List<MenuEntry>) {
+    val menus = LocalMenus.current
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    Spacer(Modifier.size(0.dp).onGloballyPositioned { bounds = (it.parentLayoutCoordinates ?: it).boundsInRoot() })
+    LaunchedEffect(expanded) {
+        if (expanded) {
+            menus.show(bounds, entries(), tag)
+            onDismiss()
+        }
+    }
+}
+
 @Composable
 fun MenuLayer(menus: Menus) {
     val open = menus.open ?: return

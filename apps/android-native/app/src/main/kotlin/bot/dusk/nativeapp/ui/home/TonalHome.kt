@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.home
 
+import bot.dusk.nativeapp.ui.avatar.RoomAvatar
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -320,15 +321,7 @@ private fun androidx.compose.foundation.layout.RowScope.BotRowBody(bot: Bot, sta
 private fun androidx.compose.foundation.layout.RowScope.RoomRowBody(room: Room, state: WorkspaceState) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    Box(Modifier.size(46.dp)) {
-        members.getOrNull(0)?.let { Box(Modifier.align(Alignment.TopStart)) { RoundSprite(it.body, it.color, 30) } }
-        members.getOrNull(1)?.let {
-            Box(Modifier.align(Alignment.BottomEnd).border(2.dp, if (LocalDusk.current.dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest, CircleShape)) {
-                RoundSprite(it.body, it.color, 30)
-            }
-        }
-        if (members.isEmpty()) RoundSprite(null, null, 46)
-    }
+    RoomAvatar(members, 46.dp)
     Spacer(Modifier.width(14.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

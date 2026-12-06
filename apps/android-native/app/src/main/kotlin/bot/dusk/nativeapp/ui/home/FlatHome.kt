@@ -67,6 +67,7 @@ import bot.dusk.nativeapp.protocol.Room
 import bot.dusk.nativeapp.ui.avatar.BotAvatar
 import bot.dusk.nativeapp.ui.avatar.Mood
 import bot.dusk.nativeapp.ui.avatar.PixelSprite
+import bot.dusk.nativeapp.ui.avatar.RoomAvatar
 import bot.dusk.nativeapp.ui.chat.TypingDots
 import bot.dusk.nativeapp.ui.chat.preview
 import bot.dusk.nativeapp.ui.common.Haptic
@@ -312,7 +313,7 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
                 is ChatEntry.OfRoom -> RoomLine(entry.room, state, style)
             }
         }
-        if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu, androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) { menu = false }
+        if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu) { menu = false }
     }
 }
 
@@ -362,11 +363,7 @@ private fun RowScope.BotLine(bot: Bot, state: WorkspaceState, style: FlatStyle) 
 private fun RowScope.RoomLine(room: Room, state: WorkspaceState, style: FlatStyle) {
     val scheme = MaterialTheme.colorScheme
     val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    Box(Modifier.size(56.dp)) {
-        members.getOrNull(0)?.let { PixelSprite(it.body, BotColors.of(it.color), Modifier.size(30.dp).align(Alignment.TopStart)) }
-        members.getOrNull(1)?.let { PixelSprite(it.body, BotColors.of(it.color), Modifier.size(30.dp).align(Alignment.BottomEnd)) }
-        if (members.size == 1) PixelSprite(members[0].body, BotColors.of(members[0].color), Modifier.size(44.dp).align(Alignment.Center))
-    }
+    RoomAvatar(members, 56.dp)
     Spacer(Modifier.width(16.dp))
     Column(Modifier.weight(1f)) {
         val at = room.messages?.lastOrNull { !it.hidden }?.at ?: room.createdAt

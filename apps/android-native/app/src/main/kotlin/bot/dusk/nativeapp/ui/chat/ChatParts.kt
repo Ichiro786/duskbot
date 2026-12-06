@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.common.MenuAction
+import bot.dusk.nativeapp.ui.common.GlassDropdown
 import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.ui.theme.glass
 import bot.dusk.nativeapp.ui.theme.BotColors
@@ -43,8 +45,6 @@ import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -248,12 +248,14 @@ fun ChatBar(
             if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
         }
         if (bot != null) Box {
-            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-            DropdownMenu(menu, { menu = false }) {
-                DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTask() }, modifier = Modifier.testTag("chat.new"))
-                DropdownMenuItem(text = { Text("Conversations") }, leadingIcon = { Icon(Icons.Rounded.Forum, null) }, onClick = { menu = false; openTasks() })
-                DropdownMenuItem(text = { Text("Bot profile") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { menu = false; openProfile() })
-                if (openComputer != null) DropdownMenuItem(text = { Text("Watch its computer") }, leadingIcon = { Icon(Icons.Rounded.Monitor, null) }, onClick = { menu = false; openComputer() })
+            IconButton(onClick = { menu = true }, modifier = Modifier.testTag("chat.more")) { Icon(Icons.Rounded.MoreVert, "More") }
+            GlassDropdown(menu, { menu = false }, tag = "chat.menu") {
+                listOfNotNull(
+                    MenuAction("New conversation", Icons.Rounded.Add, "chat.new") { newTask() },
+                    MenuAction("Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
+                    MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
+                    openComputer?.let { MenuAction("Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
+                )
             }
         }
     }

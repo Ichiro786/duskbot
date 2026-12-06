@@ -291,6 +291,14 @@ class JourneyTest {
         browser()
         back()
         await("chat")
+        tag("chat.more").performClick()
+        await("chat.menu")
+        Thread.sleep(500)
+        saveShot("35-chat-menu-glass")
+        tag("chat.menu.tasks").performClick()
+        await("task")
+        back()
+        rule.waitUntil(10_000) { !has("tasks") }
         tag("chat.tasks").performClick()
         await("task")
         Thread.sleep(700)
@@ -318,9 +326,28 @@ class JourneyTest {
         back()
         await("home")
 
+        rule.onNodeWithTag("tile.Rivet").performTouchInput { longClick() }
+        await("home.bot.menu")
+        Thread.sleep(500)
+        saveShot("36-bot-menu-glass")
+        back()
+        rule.waitUntil(10_000) { !has("home.bot.menu") }
+
         tag("home.settings").performClick()
         await("settings")
         saveShot("05-settings")
+        rule.onNode(hasText("Workspaces")).performClick()
+        await("places")
+        await("places.wakeOnOpen")
+        rule.onAllNodes(hasText("Forget")).onFirst().performClick()
+        await("places.forget")
+        Thread.sleep(500)
+        saveShot("37-forget-dialog-glass")
+        rule.onNode(hasText("Cancel")).performClick()
+        rule.waitUntil(10_000) { !has("places.forget") }
+        assertTrue("cancelling keeps the workspace", has("places.wakeOnOpen"))
+        back()
+        await("settings")
         rule.onNode(hasText("Appearance")).performClick()
         await("appearance")
         saveShot("06-appearance")

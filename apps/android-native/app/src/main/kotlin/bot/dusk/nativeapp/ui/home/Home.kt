@@ -1,5 +1,12 @@
 package bot.dusk.nativeapp.ui.home
 
+import androidx.compose.material.icons.rounded.MarkChatUnread
+import androidx.compose.material.icons.rounded.MarkChatRead
+import androidx.compose.material.icons.rounded.PushPin
+import bot.dusk.nativeapp.ui.common.MenuDivider
+import bot.dusk.nativeapp.ui.common.MenuHeader
+import bot.dusk.nativeapp.ui.common.MenuAction
+import bot.dusk.nativeapp.ui.common.GlassDropdown
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,8 +40,6 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,7 +60,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.serialization.json.JsonPrimitive
@@ -175,28 +179,27 @@ fun HomeScreen(
 
 @Composable
 fun PlaceMenu(expanded: Boolean, places: List<Pair<String, String>>, active: String, switchTo: (String) -> Unit, addPlace: () -> Unit, onDismiss: () -> Unit) {
-    DropdownMenu(expanded, onDismissRequest = onDismiss) {
-        places.forEach { (id, name) ->
-            DropdownMenuItem(text = { Text(if (id == active) "$name  ✓" else name) }, onClick = { onDismiss(); switchTo(id) })
-        }
-        DropdownMenuItem(text = { Text("Pair another workspace") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { onDismiss(); addPlace() })
+    GlassDropdown(expanded, onDismiss, tag = "home.places") {
+        listOf(MenuHeader("Workspaces")) +
+            places.map { (id, name) -> MenuAction(name, null, "home.place.$id", selected = id == active) { switchTo(id) } } +
+            listOf(MenuDivider, MenuAction("Pair another workspace", Icons.Rounded.Add, "home.place.add") { addPlace() })
     }
 }
 
 @Composable
-fun BotMenu(bot: Bot, expanded: Boolean, offset: DpOffset = DpOffset.Zero, onDismiss: () -> Unit) {
+fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
     val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return
-    DropdownMenu(expanded, onDismiss, offset = offset) {
-        DropdownMenuItem(text = { Text(if (bot.pinned) "Unpin" else "Pin to the top") }, onClick = {
-            onDismiss()
-            ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
-        })
-        DropdownMenuItem(text = { Text(if (bot.unread) "Mark as read" else "Mark as unread") }, onClick = {
-            onDismiss()
-            if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
-            else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
-        })
+    GlassDropdown(expanded, onDismiss, tag = "home.bot.menu") {
+        listOf(
+            MenuAction(if (bot.pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.bot.pin") {
+                ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
+            },
+            MenuAction(if (bot.unread) "Mark as read" else "Mark as unread", if (bot.unread) Icons.Rounded.MarkChatRead else Icons.Rounded.MarkChatUnread, "home.bot.unread") {
+                if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
+                else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
+            },
+        )
     }
 }
 

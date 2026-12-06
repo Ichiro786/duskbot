@@ -1,5 +1,8 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.common.DialogField
+import bot.dusk.nativeapp.ui.common.DialogAction
+import bot.dusk.nativeapp.ui.common.GlassDialog
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -44,12 +47,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -446,16 +447,13 @@ private fun Conversation(
     }
 
     deleting?.let { message ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete from here down?") },
-            text = { Text("This message and everything after it leave the chat, and the bot won't see them when it next replies.") },
-            confirmButton = {
-                TextButton(onClick = { bot?.let { ws.truncate(it.id, threadId, message) }; haptic(Haptic.CONFIRM); deleting = null }, modifier = Modifier.testTag("delete.confirm")) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        GlassDialog(
+            "Delete from here down?",
+            "This message and everything after it leave the chat, and the bot won't see them when it next replies.",
+            onDismiss = { deleting = null },
+            confirm = DialogAction("Delete", "delete.confirm", destructive = true) { bot?.let { ws.truncate(it.id, threadId, message) }; haptic(Haptic.CONFIRM); deleting = null },
+            dismiss = DialogAction("Cancel") { deleting = null },
+            tag = "delete",
         )
     }
 
@@ -508,29 +506,31 @@ private fun TasksSheet(ws: Workspace, bot: Bot, onDismiss: () -> Unit) {
     }
     renaming?.let { task ->
         var title by remember(task.threadId) { mutableStateOf(task.title) }
-        AlertDialog(
-            onDismissRequest = { renaming = null },
-            title = { Text("Rename conversation") },
-            text = { OutlinedTextField(title, { title = it }, singleLine = true) },
-            confirmButton = {
-                TextButton(enabled = title.isNotBlank(), onClick = {
-                    val name = title.trim()
-                    ws.act { it.renameTask(bot.id, task.threadId, name) }
-                    renaming = null
-                }) { Text("Rename") }
-            },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
-        )
+        val rename = {
+            val name = title.trim()
+            if (name.isNotEmpty()) {
+                ws.act { it.renameTask(bot.id, task.threadId, name) }
+                renaming = null
+            }
+        }
+        GlassDialog(
+            "Rename conversation",
+            onDismiss = { renaming = null },
+            confirm = DialogAction("Rename", "task.rename.confirm", enabled = title.isNotBlank()) { rename() },
+            dismiss = DialogAction("Cancel") { renaming = null },
+            tag = "task.rename",
+        ) {
+            DialogField(title, { title = it }, "Conversation name", onDone = rename)
+        }
     }
     deleting?.let { task ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this conversation?") },
-            text = { Text("“${task.title.ifBlank { "Untitled conversation" }}” and its messages are removed from ${bot.name} on the computer too.") },
-            confirmButton = {
-                TextButton(onClick = { ws.act { it.deleteTask(bot.id, task.threadId) }; deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        GlassDialog(
+            "Delete this conversation?",
+            "“${task.title.ifBlank { "Untitled conversation" }}” and its messages are removed from ${bot.name} on the computer too.",
+            onDismiss = { deleting = null },
+            confirm = DialogAction("Delete", "task.delete.confirm", destructive = true) { ws.act { it.deleteTask(bot.id, task.threadId) }; deleting = null },
+            dismiss = DialogAction("Cancel") { deleting = null },
+            tag = "task.delete",
         )
     }
 }

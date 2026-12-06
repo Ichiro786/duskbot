@@ -46,7 +46,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -290,20 +289,19 @@ fun PhonesScreen(model: AppModel, onBack: () -> Unit) {
         }
     }
     removing?.let { device ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${device.name.ifBlank { "this phone" }}?") },
-            text = { Text("It can no longer reach ${ws.saved.place.label} until it is paired again.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    removing = null
-                    scope.launch {
-                        try { ws.client?.forgetDevice(device.id); reload++ }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { snackbar.showSnackbar(reason(e, "Paired phones")) }
-                    }
-                }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+        GlassDialog(
+            "Remove ${device.name.ifBlank { "this phone" }}?",
+            "It can no longer reach ${ws.saved.place.label} until it is paired again.",
+            onDismiss = { removing = null },
+            confirm = DialogAction("Remove", "phones.remove.confirm", destructive = true) {
+                removing = null
+                scope.launch {
+                    try { ws.client?.forgetDevice(device.id); reload++ }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { snackbar.showSnackbar(reason(e, "Paired phones")) }
+                }
             },
-            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+            dismiss = DialogAction("Cancel") { removing = null },
+            tag = "phones.remove",
         )
     }
 }

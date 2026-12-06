@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.ui.profile
 
+import bot.dusk.nativeapp.ui.common.DialogAction
+import bot.dusk.nativeapp.ui.common.GlassDialog
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -36,7 +38,6 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -342,19 +343,18 @@ private fun MemoryNote(ws: Workspace, bot: Bot, path: String, onBack: () -> Unit
             }
         }
     }
-    if (deleting) AlertDialog(
-        onDismissRequest = { deleting = false },
-        title = { Text("Delete this note?") },
-        text = { Text("${bot.name} forgets what ${path.substringAfterLast('/')} holds. The memory journal on the computer can bring it back.") },
-        confirmButton = {
-            TextButton(onClick = {
-                deleting = false
-                scope.launch {
-                    try { ws.client?.deleteMemoryFile(bot.id, path); onBack() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { snackbar.showSnackbar(reason(e)) }
-                }
-            }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+    if (deleting) GlassDialog(
+        "Delete this note?",
+        "${bot.name} forgets what ${path.substringAfterLast('/')} holds. The memory journal on the computer can bring it back.",
+        onDismiss = { deleting = false },
+        confirm = DialogAction("Delete", "memory.delete.confirm", destructive = true) {
+            deleting = false
+            scope.launch {
+                try { ws.client?.deleteMemoryFile(bot.id, path); onBack() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { snackbar.showSnackbar(reason(e)) }
+            }
         },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        dismiss = DialogAction("Cancel") { deleting = false },
+        tag = "memory.delete",
     )
 }
 
