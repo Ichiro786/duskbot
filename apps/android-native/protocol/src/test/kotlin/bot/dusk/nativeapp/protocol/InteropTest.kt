@@ -118,24 +118,30 @@ class InteropTest {
         var viewer = ""
         var titles = listOf<String>()
         var frame: ByteArray? = null
+        val heard = mutableListOf<String>()
+        val began = System.currentTimeMillis()
         val seen = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
         fun keep(name: String) { frame?.let { File(seen, "$name.jpg").writeBytes(it) } }
         suspend fun watch(what: String, ok: () -> Boolean) {
             while (!ok()) {
                 when (val event = events.receive()) {
                     is LiveEvent.Ready -> viewer = event.viewerId
-                    is LiveEvent.Tabs -> titles = event.tabs.filter { it.active }.map { it.title }
+                    is LiveEvent.Tabs -> {
+                        titles = event.tabs.filter { it.active }.map { it.title }
+                        heard += "${System.currentTimeMillis() - began}ms tabs ${event.tabs.map { "${it.title} @ ${it.url.take(48)}${if (it.active) " *" else ""}" }}"
+                    }
                     is LiveEvent.Frame -> {
                         frame = event.jpeg
                         if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
                     }
+                    is LiveEvent.Url -> heard += "${System.currentTimeMillis() - began}ms url ${event.url.take(64)}"
                     is LiveEvent.Failed -> error("$what: the browser failed: ${event.message}")
                     else -> Unit
                 }
             }
         }
         suspend fun until(what: String, ms: Long = 60_000, ok: () -> Boolean) {
-            kotlinx.coroutines.withTimeoutOrNull(ms) { watch(what, ok) } ?: throw AssertionError("$what; the tab reads $titles")
+            kotlinx.coroutines.withTimeoutOrNull(ms) { watch(what, ok) } ?: throw AssertionError("$what; the tab reads $titles\n" + heard.takeLast(30).joinToString("\n"))
         }
         until("ready") { viewer.isNotEmpty() }
         client.browserAction(botId, viewer, BrowserInput.simple("take"))
