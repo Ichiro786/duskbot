@@ -7,7 +7,7 @@ import android.util.Base64
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrElseNullable
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performImeAction
@@ -105,7 +105,7 @@ class JourneyTest {
 
     private fun seen(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun text(tag: String): String = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
-        ?.config?.getOrElseNullable(SemanticsProperties.Text) { null }?.joinToString(" ") { it.text }.orEmpty()
+        ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
     private fun waitText(tag: String, what: String, timeout: Long = 45_000, ok: (String) -> Boolean) {
         try { rule.waitUntil(timeout) { ok(text(tag)) } } catch (e: Throwable) { throw AssertionError("$what; $tag reads \"${text(tag)}\"", e) }
     }
