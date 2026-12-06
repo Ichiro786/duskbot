@@ -318,6 +318,11 @@ class Workspace(
         _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) bot else it }) }
     }
 
+    fun loadRoom(roomId: String, threadId: String) = act { client ->
+        val page = client.older(threadId, null)
+        _state.update { s -> s.copy(rooms = s.rooms.map { if (it.id == roomId && it.messages == null) it.copy(messages = page.messages) else it }) }
+    }
+
     fun newTask(botId: String) = act { client ->
         val bot = client.newTask(botId) ?: return@act
         _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) bot else it }) }
@@ -346,6 +351,12 @@ class Workspace(
                 _state.update { it.copy(olderLoading = it.olderLoading - threadId) }
             }
         }
+    }
+
+    suspend fun createBot(name: String, color: String?, body: String?): Bot? {
+        val bot = need().createBot(name, color, body) ?: return null
+        _state.update { s -> if (s.bots.any { it.id == bot.id }) s else s.copy(bots = s.bots + bot) }
+        return bot
     }
 
     fun patchBot(botId: String, patch: JsonObject) = act { client ->

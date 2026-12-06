@@ -203,8 +203,8 @@ class WorkspaceClient(val transport: Transport) {
         request("DELETE", "/api/bots/$botId/tasks/${enc(threadId)}")
     }
 
-    suspend fun older(threadId: String, before: String, limit: Int = 40): OlderPage {
-        val o = obj("GET", "/api/threads/${enc(threadId)}/messages?limit=$limit&before=${enc(before)}")
+    suspend fun older(threadId: String, before: String?, limit: Int = 40): OlderPage {
+        val o = obj("GET", "/api/threads/${enc(threadId)}/messages?limit=$limit" + (before?.let { "&before=${enc(it)}" } ?: ""))
         return OlderPage(o.arr("messages")?.mapNotNull { (it as? JsonObject)?.let(Message::from) }.orEmpty(), o.bool("hasMore") == true)
     }
 
@@ -227,6 +227,15 @@ class WorkspaceClient(val transport: Transport) {
         val name = path.substringAfterLast('/')
         if (!Regex("^[A-Za-z0-9-]+\\.(png|jpg|gif|webp)$").matches(name)) return@withContext null
         transport.call("GET", "/api/attachments/${enc(name)}", timeoutMs = 60_000).use { if (it.ok) it.body.readBytes() else null }
+    }
+
+    /** A file a message attached, by the path the message names; the workspace checks the message really carries it. */
+    suspend fun fileBytes(threadId: String, messageId: String, path: String): ByteArray = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("path", path) }.toString().toByteArray()
+        transport.call("POST", "/api/threads/${enc(threadId)}/messages/${enc(messageId)}/file", mapOf("Content-Type" to "application/json"), body, timeoutMs = 120_000).use {
+            if (!it.ok) throw HttpError(it.status, it.json())
+            it.body.readBytes()
+        }
     }
 
     suspend fun routines(): List<Routine> =

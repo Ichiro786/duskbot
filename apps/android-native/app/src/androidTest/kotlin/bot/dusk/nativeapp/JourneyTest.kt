@@ -1,0 +1,121 @@
+package bot.dusk.nativeapp
+
+import android.util.Base64
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import bot.dusk.nativeapp.ui.chat.ComposerTags
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Pairs with the CI phone fixture (`-e pairLinkB64`), then walks home, chat, the composer and appearance in every preset. */
+@RunWith(AndroidJUnit4::class)
+class JourneyTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<MainActivity>()
+
+    private val link = InstrumentationRegistry.getArguments().getString("pairLinkB64")
+        ?.let { String(Base64.decode(it, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)) }
+
+    private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    private fun await(tag: String, timeout: Long = 30_000) = rule.waitUntil(timeout) { has(tag) }
+    private fun tag(tag: String): SemanticsNodeInteraction = rule.onAllNodesWithTag(tag).onFirst()
+
+    private fun openBot(name: String) {
+        rule.waitUntil(30_000) { has("tile.$name") || has("row.$name") }
+        tag(if (has("tile.$name")) "tile.$name" else "row.$name").performClick()
+        await("chat")
+        await("transcript")
+    }
+
+    private fun back() {
+        tag("back").performClick()
+        rule.waitForIdle()
+    }
+
+    private fun usePreset(preset: String) {
+        tag("home.settings").performClick()
+        await("settings")
+        rule.onNode(hasText("Appearance")).performClick()
+        await("appearance")
+        tag("preset.$preset").performClick()
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun pairsThenWalksTheApp() {
+        assumeTrue("needs -e pairLinkB64 from the phone fixture", link != null)
+        val model = ViewModelProvider(rule.activity)[AppModel::class.java]
+        rule.runOnUiThread { model.handleLink(link!!) }
+        await("home", 60_000)
+        rule.waitUntil(60_000) { has("tile.Rivet") }
+        saveShot("01-home-amoled")
+
+        openBot("Rivet")
+        rule.waitUntil(30_000) { has("bubble.user") }
+        saveShot("02-chat-amoled")
+
+        val field = rule.onNodeWithTag(ComposerTags.FIELD)
+        field.performClick()
+        rule.waitUntil(15_000) { rule.activity.imeVisible() }
+        field.performTextInput("Hello from the native app")
+        Thread.sleep(800)
+        rule.waitForIdle()
+        val before = field.getBoundsInRoot()
+        rule.onNodeWithTag(ComposerTags.PLUS).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(ComposerTags.PICKER).assertIsDisplayed()
+        field.assertIsFocused()
+        Thread.sleep(800)
+        assertTrue("the keyboard closed when + was tapped", rule.activity.imeVisible())
+        assertEquals(before.top.value, field.getBoundsInRoot().top.value, 1f)
+        saveShot("03-chat-picker-amoled")
+        rule.onNodeWithTag(ComposerTags.PLUS).performClick()
+        rule.onNodeWithTag(ComposerTags.SEND).performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodes(hasText("Hello from the native app")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasText("Sending…")).fetchSemanticsNodes().isEmpty()
+        }
+        assertTrue("the send failed", rule.onAllNodes(hasText("Not sent")).fetchSemanticsNodes().isEmpty())
+        saveShot("04-chat-sent-amoled")
+        back()
+        await("home")
+
+        tag("home.settings").performClick()
+        await("settings")
+        saveShot("05-settings")
+        rule.onNode(hasText("Appearance")).performClick()
+        await("appearance")
+        saveShot("06-appearance")
+        back(); back()
+
+        for ((preset, n) in listOf("Tonal" to 7, "Ink" to 9)) {
+            usePreset(preset)
+            back(); back()
+            await("home")
+            saveShot("%02d-home-%s".format(n, preset.lowercase()))
+            openBot("Rivet")
+            saveShot("%02d-chat-%s".format(n + 1, preset.lowercase()))
+            back()
+            await("home")
+        }
+        usePreset("Amoled")
+        back(); back()
+        await("home")
+    }
+}

@@ -1,0 +1,400 @@
+package bot.dusk.nativeapp.ui.chat
+
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import bot.dusk.nativeapp.data.Preset
+import bot.dusk.nativeapp.data.Workspace
+import bot.dusk.nativeapp.protocol.CardReply
+import bot.dusk.nativeapp.protocol.Message
+import bot.dusk.nativeapp.protocol.bool
+import bot.dusk.nativeapp.protocol.str
+import bot.dusk.nativeapp.ui.avatar.Mood
+import bot.dusk.nativeapp.ui.avatar.PixelSprite
+import bot.dusk.nativeapp.ui.theme.BotColors
+import bot.dusk.nativeapp.ui.theme.DuskType
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+object Images {
+    private val cache = object : LruCache<String, ImageBitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
+    }
+
+    suspend fun load(workspace: Workspace, path: String, maxSide: Int = 1440): ImageBitmap? {
+        cache.get(path)?.let { return it }
+        val bytes = workspace.client?.attachmentBytes(path) ?: return null
+        return decode(bytes, maxSide)?.also { cache.put(path, it) }
+    }
+
+    suspend fun decode(bytes: ByteArray, maxSide: Int): ImageBitmap? = withContext(Dispatchers.Default) {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= maxSide || bounds.outHeight / (sample * 2) >= maxSide) sample *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }
+}
+
+@Composable
+fun AttachmentImage(workspace: Workspace, path: String, name: String, modifier: Modifier = Modifier, onOpen: (String) -> Unit) {
+    val image by produceState<ImageBitmap?>(null, path, workspace.client) { value = runCatching { Images.load(workspace, path) }.getOrNull() }
+    Box(
+        modifier.sizeIn(maxWidth = 260.dp, maxHeight = 320.dp).clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).clickable { onOpen(path) },
+        contentAlignment = Alignment.Center,
+    ) {
+        val loaded = image
+        if (loaded != null) Image(loaded, name, contentScale = ContentScale.Crop, modifier = Modifier.widthIn(max = 260.dp).heightIn(max = 320.dp))
+        else Box(Modifier.size(200.dp, 150.dp))
+    }
+}
+
+@Composable
+fun FileChip(name: String, onClick: (() -> Unit)?) {
+    Row(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Description, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+    }
+}
+
+@Composable
+fun inline(text: String, base: Color): AnnotatedString {
+    val codeBg = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val link = MaterialTheme.colorScheme.primary
+    return remember(text, base, codeBg, link) {
+        buildAnnotatedString {
+            for (span in Markdown.spans(text)) when (span) {
+                is Span.Text -> withStyle(SpanStyle(
+                    fontWeight = if (span.bold) FontWeight.SemiBold else null,
+                    fontStyle = if (span.italic) FontStyle.Italic else null,
+                    textDecoration = if (span.strike) TextDecoration.LineThrough else null,
+                )) { append(span.text) }
+                is Span.Code -> withStyle(SpanStyle(fontFamily = DuskType.mono, background = codeBg)) { append(" ${span.text} ") }
+                is Span.Link -> withLink(LinkAnnotation.Url(span.url, TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(span.text) }
+            }
+        }
+    }
+}
+
+@Composable
+fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier) {
+    val blocks = remember(text) { Markdown.blocks(text) }
+    val type = MaterialTheme.typography
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (block in blocks) when (block) {
+            is Block.Paragraph -> Text(inline(block.text, color), style = type.bodyLarge, color = color)
+            is Block.Heading -> Text(inline(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
+            is Block.Quote -> Row(Modifier.padding(vertical = 2.dp)) {
+                Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                Spacer(Modifier.width(10.dp))
+                Text(inline(block.text, color), style = type.bodyLarge, color = color.copy(alpha = 0.8f))
+            }
+            is Block.Item -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
+                val bullet = when {
+                    block.checked == true -> "☑"
+                    block.checked == false -> "☐"
+                    block.ordered -> "${block.number}."
+                    else -> "•"
+                }
+                Text(bullet, style = type.bodyLarge, color = color.copy(alpha = 0.7f), modifier = Modifier.widthIn(min = 22.dp))
+                Text(inline(block.text, color), style = type.bodyLarge, color = color)
+            }
+            is Block.Code -> CodeBlock(block.language, block.code)
+            is Block.Table -> TableBlock(block, color)
+            Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+        }
+    }
+}
+
+@Composable
+private fun CodeBlock(language: String, code: String) {
+    val clipboard = LocalClipboardManager.current
+    val scheme = MaterialTheme.colorScheme
+    val highlighted = remember(code, scheme) {
+        buildAnnotatedString {
+            for ((token, part) in Highlight.tokens(code)) {
+                val color = when (token) {
+                    Token.Keyword -> scheme.primary
+                    Token.Text -> scheme.tertiary
+                    Token.Comment -> scheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    Token.Number -> scheme.secondary
+                    Token.Plain -> scheme.onSurface
+                }
+                withStyle(SpanStyle(color = color, fontStyle = if (token == Token.Comment) FontStyle.Italic else null)) { append(part) }
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerLowest).border(1.dp, scheme.outlineVariant, RoundedCornerShape(18.dp))) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(language.ifEmpty { "code" }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            IconButton(onClick = { clipboard.setText(AnnotatedString(code)) }) { Icon(Icons.Rounded.ContentCopy, "Copy code", Modifier.size(18.dp)) }
+        }
+        SelectionContainer {
+            Text(
+                highlighted, style = TextStyle(fontFamily = DuskType.mono, fontSize = MaterialTheme.typography.bodySmall.fontSize, lineHeight = MaterialTheme.typography.bodySmall.lineHeight),
+                softWrap = false, modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TableBlock(table: Block.Table, color: Color) {
+    Column(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(14.dp)).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))) {
+        (listOf(table.header) + table.rows).forEachIndexed { index, row ->
+            Row(Modifier.background(if (index == 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)) {
+                row.forEach { cell ->
+                    Text(inline(cell, color), style = if (index == 0) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium, color = color,
+                        modifier = Modifier.width(140.dp).padding(horizontal = 10.dp, vertical = 8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ToolLine(message: Message) {
+    val tool = message.tool
+    val name = tool?.str("spoken") ?: tool?.str("summary") ?: tool?.str("name") ?: "Used a tool"
+    val failed = tool?.bool("ok") == false
+    Row(Modifier.padding(horizontal = 20.dp, vertical = 2.dp).testTag("tool"), verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (failed) Icons.Rounded.ErrorOutline else Icons.Rounded.Build, null, Modifier.size(14.dp), tint = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Text(name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: String) {
+    val card = message.card ?: return
+    val title = card.str("title").orEmpty()
+    val subtitle = card.str("subtitle").orEmpty()
+    val options = card["options"]?.let { it as? kotlinx.serialization.json.JsonArray }?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+    val answered = card.str("answeredText") ?: card.str("answered")
+    val closed = card.bool("expired") == true || card.bool("stopped") == true || card.bool("dismissed") == true
+    val permission = card.str("tool") != null || card.str("requestType") == "permission"
+    var reply by rememberSaveable(message.id) { mutableStateOf("") }
+    var sent by remember(message.id) { mutableStateOf<String?>(null) }
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerHigh).padding(18.dp).testTag("card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).background(if (permission) scheme.tertiaryContainer else scheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (permission) Icons.Rounded.Lock else Icons.Rounded.HelpOutline, null, tint = if (permission) scheme.onTertiaryContainer else scheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        }
+        if (subtitle.isNotBlank()) MarkdownText(subtitle, scheme.onSurfaceVariant)
+        val settled = answered ?: sent
+        when {
+            settled != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.CheckCircle, null, tint = scheme.primary, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(settled, style = MaterialTheme.typography.labelLarge, color = scheme.primary)
+            }
+            closed -> Text(if (card.bool("expired") == true) "This request expired" else if (card.bool("dismissed") == true) "Dismissed" else "Stopped before it was answered", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+            botId == null -> Text("Answer this on the computer", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
+            else -> {
+                options.forEachIndexed { index, option ->
+                    val choose = { sent = option; workspace.answer(botId, threadId, message, CardReply.Choose(option)) }
+                    val deny = option.equals("Deny", true) || option.equals("No", true)
+                    when {
+                        index == 0 && !deny -> Button(onClick = choose, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("card.option")) { Text(option) }
+                        deny -> OutlinedButton(onClick = choose, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("card.option")) { Text(option) }
+                        else -> FilledTonalButton(onClick = choose, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("card.option")) { Text(option) }
+                    }
+                }
+                if (!permission) {
+                    OutlinedTextField(
+                        reply, { reply = it }, Modifier.fillMaxWidth(), placeholder = { Text("Or answer in your own words") },
+                        shape = RoundedCornerShape(20.dp), maxLines = 4,
+                    )
+                    if (reply.isNotBlank()) Button(onClick = { sent = reply; workspace.answer(botId, threadId, message, CardReply.Answer(reply.trim())) }, modifier = Modifier.align(Alignment.End)) { Text("Send answer") }
+                }
+                TextButton(onClick = { sent = "Dismissed"; workspace.answer(botId, threadId, message, CardReply.Dismiss) }, modifier = Modifier.align(Alignment.End)) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
+@Composable
+fun TypingDots(color: Color) {
+    val transition = rememberInfiniteTransition(label = "typing")
+    val still = LocalDusk.current.reducedMotion
+    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520, delayMillis = index * 140), RepeatMode.Reverse), label = "dot$index")
+            Box(Modifier.size(8.dp).background(color.copy(alpha = if (still) 0.6f else alpha), CircleShape))
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Bubble(
+    message: Message,
+    workspace: Workspace,
+    botId: String?,
+    threadId: String,
+    speaker: Triple<String, String?, String?>?,
+    failed: Boolean,
+    onLong: (Message) -> Unit,
+    onOpenImage: (String) -> Unit,
+    onDownload: (Message, FileRef) -> Unit,
+    onRetry: (Message) -> Unit,
+    onDiscard: (Message) -> Unit,
+    highlighted: Boolean,
+) {
+    val dusk = LocalDusk.current
+    val scheme = MaterialTheme.colorScheme
+    val split = remember(message.text) { splitAttachments(message.text) }
+    val mine = message.isUser
+    val pending = message.raw.bool("pending") == true
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp).testTag(if (mine) "bubble.user" else "bubble.bot"),
+        horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
+    ) {
+        if (speaker != null && !mine) Row(Modifier.padding(start = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            PixelSprite(speaker.second, BotColors.of(speaker.third), Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(speaker.first, style = MaterialTheme.typography.labelMedium, color = BotColors.of(speaker.third))
+        }
+        split.images.forEach { AttachmentImage(workspace, it.path, it.name, Modifier.padding(bottom = 4.dp), onOpenImage) }
+        if (split.files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
+            split.files.forEach { file -> FileChip(file.name) { onDownload(message, file) } }
+        }
+        val text = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
+        if (text.isNotBlank()) {
+            val flat = dusk.preset == Preset.Ink && !mine
+            val background = when {
+                highlighted -> scheme.tertiaryContainer
+                mine -> dusk.userBubble
+                flat -> Color.Transparent
+                else -> dusk.botBubble
+            }
+            val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> dusk.onUserBubble; else -> dusk.onBotBubble }
+            Box(
+                Modifier
+                    .widthIn(max = if (flat) 640.dp else 320.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp))
+                    .background(background)
+                    .combinedClickable(onClick = {}, onLongClick = { onLong(message) })
+                    .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
+            ) {
+                if (mine) Text(inline(text, ink), style = MaterialTheme.typography.bodyLarge, color = ink)
+                else MarkdownText(text, ink)
+            }
+        }
+        if (pending && failed) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Not sent", style = MaterialTheme.typography.labelMedium, color = scheme.error)
+            TextButton(onClick = { onRetry(message) }) { Text("Retry") }
+            TextButton(onClick = { onDiscard(message) }) { Text("Discard") }
+        } else if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 6.dp))
+    }
+}
+
+@Composable
+fun LiveBubble(text: String?, body: String?, color: String?) {
+    val dusk = LocalDusk.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
+        Box(
+            Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
+                .background(if (dusk.preset == Preset.Ink) Color.Transparent else dusk.botBubble)
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+        ) {
+            if (text.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Working)
+                Spacer(Modifier.width(10.dp))
+                TypingDots(dusk.onBotBubble)
+            } else MarkdownText(text, dusk.onBotBubble)
+        }
+    }
+}

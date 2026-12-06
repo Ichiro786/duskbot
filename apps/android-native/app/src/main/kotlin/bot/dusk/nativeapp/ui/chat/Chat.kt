@@ -1,0 +1,482 @@
+package bot.dusk.nativeapp.ui.chat
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import bot.dusk.nativeapp.AppModel
+import bot.dusk.nativeapp.data.Link
+import bot.dusk.nativeapp.data.Workspace
+import bot.dusk.nativeapp.data.WorkspaceState
+import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.protocol.Message
+import bot.dusk.nativeapp.protocol.Task
+import bot.dusk.nativeapp.ui.LocalSnackbar
+import bot.dusk.nativeapp.ui.avatar.BotAvatar
+import bot.dusk.nativeapp.ui.common.ConnectionBanner
+import bot.dusk.nativeapp.ui.common.Empty
+import bot.dusk.nativeapp.ui.common.GlassIconButton
+import bot.dusk.nativeapp.ui.common.Haptic
+import bot.dusk.nativeapp.ui.common.Loading
+import bot.dusk.nativeapp.ui.common.LoadingIndicator
+import bot.dusk.nativeapp.ui.common.rememberHaptic
+import bot.dusk.nativeapp.ui.common.whenText
+import bot.dusk.nativeapp.ui.home.mood
+import bot.dusk.nativeapp.ui.home.status
+import bot.dusk.nativeapp.ui.theme.LocalHaze
+import bot.dusk.nativeapp.ui.theme.glass
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class Pending(val message: Message, val file: FileRef)
+
+@Composable
+fun ChatScreen(
+    model: AppModel,
+    botId: String?,
+    roomId: String?,
+    thread: String?,
+    focusMessage: String?,
+    onBack: () -> Unit,
+    openProfile: () -> Unit,
+) {
+    val workspace by model.workspace.collectAsStateWithLifecycle()
+    val ws = workspace ?: return Loading(Modifier.fillMaxSize())
+    val state by ws.state.collectAsStateWithLifecycle()
+    val bot = botId?.let { id -> state.bots.firstOrNull { it.id == id } }
+    val room = roomId?.let { id -> state.rooms.firstOrNull { it.id == id } }
+    if (bot == null && room == null) {
+        if (!state.loaded) return Loading(Modifier.fillMaxSize())
+        return Box(Modifier.fillMaxSize().statusBarsPadding()) {
+            GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.padding(12.dp))
+            Empty(if (botId != null) "This bot is gone" else "This room is gone", "It was removed on the computer.", Modifier.align(Alignment.Center))
+        }
+    }
+    val threadId = bot?.threadId ?: room!!.threadId
+    val messages = bot?.messages ?: room?.messages
+    val online = state.link is Link.Online
+    val composer = remember(threadId) { ComposerState() }
+
+    LaunchedEffect(Unit) { model.takeShared()?.let { composer.insert(it) } }
+
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(thread, bot?.id, online) {
+        if (!asked && online && bot != null && thread != null && bot.threadId != thread && bot.tasks.any { it.threadId == thread }) {
+            asked = true
+            ws.loadThread(bot.id, thread)
+        }
+    }
+    LaunchedEffect(threadId, messages == null, online) {
+        if (messages == null && online) {
+            if (bot != null) ws.loadThread(bot.id, threadId) else if (room != null) ws.loadRoom(room.id, threadId)
+        }
+    }
+    val unread = bot?.unread ?: room?.unread ?: false
+    LaunchedEffect(threadId, unread, online) {
+        if (unread && online) ws.act { it.markRead(bot?.id, room?.id, threadId) }
+    }
+
+    Conversation(model, ws, state, bot, room?.name, room?.memberIds.orEmpty(), threadId, messages, composer, focusMessage, onBack, openProfile)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Conversation(
+    model: AppModel,
+    ws: Workspace,
+    state: WorkspaceState,
+    bot: Bot?,
+    roomName: String?,
+    members: List<String>,
+    threadId: String,
+    messages: List<Message>?,
+    composer: ComposerState,
+    focusMessage: String?,
+    onBack: () -> Unit,
+    openProfile: () -> Unit,
+) {
+    val haze = LocalHaze.current
+    val snackbar = LocalSnackbar.current
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val haptic = rememberHaptic()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val list = rememberLazyListState()
+    val online = state.link is Link.Online
+    val working = threadId in state.working || bot?.busy == true
+    val live = state.streaming[threadId]
+    val visible = remember(messages) { messages.orEmpty().filterNot { it.hidden }.asReversed() }
+    val hasMore = if (bot != null) bot.hasMore && threadId !in state.noOlder else threadId !in state.noOlder && !messages.isNullOrEmpty()
+    val loadingOlder = threadId in state.olderLoading
+    val showLive = live != null || working
+    val speakers = remember(state.bots, members) {
+        state.bots.filter { bot == null && it.id in members }.associate { it.id to Triple(it.name, it.body, it.color) }
+    }
+
+    var composerHeight by remember { mutableIntStateOf(0) }
+    var actions by remember { mutableStateOf<Message?>(null) }
+    var viewing by remember { mutableStateOf<String?>(null) }
+    var tasksOpen by remember { mutableStateOf(false) }
+    var highlighted by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<Pending?>(null) }
+
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        val target = pending ?: return@rememberLauncherForActivityResult
+        pending = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val client = ws.client ?: throw IllegalStateException("Not connected")
+                val bytes = client.fileBytes(threadId, target.message.id, target.file.path)
+                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } }
+                snackbar.showSnackbar("Saved ${target.file.name}")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snackbar.showSnackbar("Couldn't save ${target.file.name}")
+            }
+        }
+    }
+
+    val canPage by rememberUpdatedState(hasMore && !loadingOlder)
+    LaunchedEffect(list, threadId) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
+            .distinctUntilChanged()
+            .collect { (last, total) -> if (last != null && total > 0 && last >= total - 4 && canPage) ws.loadOlder(threadId) }
+    }
+    LaunchedEffect(focusMessage, visible.size) {
+        val target = focusMessage ?: return@LaunchedEffect
+        val at = visible.indexOfFirst { it.id == target }
+        if (at >= 0) {
+            list.scrollToItem(at + if (showLive) 1 else 0)
+            highlighted = target
+            delay(2_500)
+            highlighted = null
+        } else if (hasMore && !loadingOlder && visible.isNotEmpty()) ws.loadOlder(threadId)
+    }
+    LaunchedEffect(visible.firstOrNull()?.id) {
+        if (list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0)
+    }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().testTag("chat")) {
+        when {
+            messages == null -> Loading(Modifier.fillMaxSize())
+            else -> LazyColumn(
+                Modifier.fillMaxSize().let { if (haze != null) it.hazeSource(haze) else it }.testTag("transcript"),
+                state = list,
+                reverseLayout = true,
+                contentPadding = PaddingValues(
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp,
+                    bottom = with(density) { composerHeight.toDp() } + 8.dp,
+                ),
+            ) {
+                if (showLive) item(key = "live") { LiveBubble(live, bot?.body, bot?.color) }
+                items(visible, key = { it.id }) { message ->
+                    when {
+                        message.card != null -> CardView(message, ws, bot?.id, threadId)
+                        message.kind == "activity" -> ToolLine(message)
+                        else -> Bubble(
+                            message, ws, bot?.id, threadId,
+                            speaker = message.from?.let { speakers[it] },
+                            failed = message.sendId != null && message.sendId in state.failedSends,
+                            onLong = { haptic(Haptic.LONG); actions = it },
+                            onOpenImage = { viewing = it },
+                            onDownload = { m, file -> pending = Pending(m, file); save.launch(file.name) },
+                            onRetry = { m -> ws.send(bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId, m.text, sendId = m.sendId ?: java.util.UUID.randomUUID().toString()) },
+                            onDiscard = { m -> m.sendId?.let { ws.discardFailed(threadId, it) } },
+                            highlighted = highlighted == message.id,
+                        )
+                    }
+                }
+                if (loadingOlder) item(key = "older") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
+                if (visible.isEmpty() && !showLive) item(key = "empty") {
+                    Empty(bot?.let { "Say hello to ${it.name}" } ?: "Say hello", bot?.description?.ifBlank { null } ?: "Messages you send here go to the computer this phone is paired with.", Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+            ChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
+        }
+
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().onSizeChanged { composerHeight = it.height }) {
+            if (list.firstVisibleItemIndex > 3) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { scope.launch { list.animateScrollToItem(0) } }, size = 40)
+            }
+            Composer(
+                composer, ws, model.settings, bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId,
+                working = working, online = online,
+                placeholder = bot?.let { "Message ${it.name}" } ?: "Message ${roomName ?: "the room"}",
+                onSent = { scope.launch { list.animateScrollToItem(0) } },
+            )
+        }
+
+        viewing?.let { path -> ImageViewer(ws, path) { viewing = null } }
+    }
+
+    actions?.let { message ->
+        MessageActions(
+            message,
+            canEdit = bot != null && message.isUser && !message.id.startsWith(Workspace.LOCAL),
+            onDismiss = { actions = null },
+            onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)) },
+            onReply = { composer.replyTo = message; composer.editing = null },
+            onEdit = { composer.startEdit(message) },
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, splitAttachments(message.text).text)
+                context.startActivity(Intent.createChooser(send, null))
+            },
+        )
+    }
+
+    if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+}
+
+private fun roomIdOf(state: WorkspaceState, threadId: String) = state.rooms.firstOrNull { it.threadId == threadId }?.id
+
+@Composable
+private fun ChatHeader(
+    state: WorkspaceState,
+    bot: Bot?,
+    roomName: String?,
+    memberCount: Int,
+    onBack: () -> Unit,
+    openProfile: () -> Unit,
+    openTasks: () -> Unit,
+    newTask: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.testTag("back"))
+        Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier.weight(1f).glass(RoundedCornerShape(28.dp))
+                .let { if (bot != null) it.clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile) else it }
+                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
+                .testTag("chat.header"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (bot != null) BotAvatar(bot.name, bot.body, bot.color, 36.dp, mood = bot.mood(state))
+            else Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Forum, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(bot?.name ?: roomName ?: "Room", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = if (bot != null) bot.task?.title?.takeIf { it.isNotBlank() } ?: bot.status(state) else "$memberCount bots"
+                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (bot != null) {
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(Icons.Rounded.Forum, "Conversations", openTasks, Modifier.testTag("chat.tasks"))
+            Spacer(Modifier.width(8.dp))
+            GlassIconButton(Icons.Rounded.Add, "New conversation", newTask, Modifier.testTag("chat.new"))
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageActions(
+    message: Message,
+    canEdit: Boolean,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onReply: () -> Unit,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text(preview(message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            SheetItem(Icons.AutoMirrored.Rounded.Reply, "Reply") { onReply(); onDismiss() }
+            SheetItem(Icons.Rounded.ContentCopy, "Copy text") { onCopy(); onDismiss() }
+            if (canEdit) SheetItem(Icons.Rounded.Edit, "Edit and resend") { onEdit(); onDismiss() }
+            SheetItem(Icons.Rounded.Share, "Share") { onShare(); onDismiss() }
+            Text(whenText(message.at).let { if (it.isEmpty()) "" else "Sent $it" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        }
+    }
+}
+
+@Composable
+private fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(icon, null) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun TasksSheet(ws: Workspace, bot: Bot, onDismiss: () -> Unit) {
+    var renaming by remember { mutableStateOf<Task?>(null) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+    val tasks = remember(bot.tasks) { bot.tasks.filter { !it.hidden && !it.archived }.sortedWith(compareByDescending<Task> { it.pinned }.thenByDescending { it.updatedAt }) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Conversations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { ws.newTask(bot.id); onDismiss() }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("New") }
+        }
+        LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+            items(tasks, key = { it.threadId }) { task ->
+                val current = task.threadId == bot.threadId
+                ListItem(
+                    headlineContent = { Text(task.title.ifBlank { "Untitled conversation" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(listOfNotNull(if (task.busy) "Working" else null, if (task.unread) "Unread" else null, whenText(task.updatedAt)).joinToString(" · ")) },
+                    trailingContent = {
+                        Row {
+                            Icon(Icons.Rounded.Edit, "Rename", Modifier.clip(CircleShape).clickable { renaming = task }.padding(8.dp))
+                            Icon(Icons.Rounded.Delete, "Delete", Modifier.clip(CircleShape).clickable { deleting = task }.padding(8.dp))
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
+                    modifier = Modifier.clickable { if (!current) ws.loadThread(bot.id, task.threadId); onDismiss() }.testTag("task"),
+                )
+            }
+        }
+    }
+    renaming?.let { task ->
+        var title by remember(task.threadId) { mutableStateOf(task.title) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Rename conversation") },
+            text = { OutlinedTextField(title, { title = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(enabled = title.isNotBlank(), onClick = {
+                    val name = title.trim()
+                    ws.act { it.renameTask(bot.id, task.threadId, name) }
+                    renaming = null
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+        )
+    }
+    deleting?.let { task ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this conversation?") },
+            text = { Text("“${task.title.ifBlank { "Untitled conversation" }}” and its messages are removed from ${bot.name} on the computer too.") },
+            confirmButton = {
+                TextButton(onClick = { ws.act { it.deleteTask(bot.id, task.threadId) }; deleting = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun ImageViewer(ws: Workspace, path: String, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val image by produceState<ImageBitmap?>(null, path) { value = runCatching { Images.load(ws, path, maxSide = 2880) }.getOrNull() }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 6f)
+        offset = if (scale == 1f) androidx.compose.ui.geometry.Offset.Zero else offset + pan
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).transformable(transform)
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = if (scale > 1f) 1f else 2.5f; offset = androidx.compose.ui.geometry.Offset.Zero }) }
+            .testTag("image.viewer"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val loaded = image
+        if (loaded == null) LoadingIndicator()
+        else Image(
+            loaded, null, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y },
+        )
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable(role = Role.Button, onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, "Close", tint = Color.White)
+            }
+        }
+    }
+}

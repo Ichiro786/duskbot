@@ -8,6 +8,7 @@ adb wait-for-device
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb install -r -g "$apk_dir/app-debug.apk"
 adb install -r -g "$apk_dir/app-debug-androidTest.apk"
 link=$(python3 -c "import base64,sys; print(base64.urlsafe_b64encode(open(sys.argv[1]).read().strip().encode()).decode().rstrip('='))" "$link_file")
