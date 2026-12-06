@@ -55,9 +55,9 @@ Found on the CI emulator once the page showed:
   too. The workspace now reads titles back shortly after each navigation and load while someone watches
   (`server/browser/service.ts`), and a page reports a changed title (`CdpPage.onTitle`).
 
-Open: after Return on Google's home page the results show, but the workspace sends no new address or title for that
-navigation, so the address bar keeps "Google · google.com" until the next navigation the workspace sees. The cause is
-not found yet.
+Open: on the CI emulator, Return from the phone's key row has not opened Google's results. The text arrives once and
+the phone shows no refusal, yet the address stays on Google's home page. The same keys sent through the workspace
+(`InteropTest.typingReachesThePage`) do open the results, with their new title. The cause is not found yet.
 
 ## Verification
 
@@ -65,5 +65,8 @@ not found yet.
 |---|---|---|
 | Control parsing, blank-page detection, typed addresses, viewport maths | `BrowserTest` | unit |
 | Live stream against a real Chrome: frames arrive, resize to the phone's shape, release | `InteropTest.liveBrowser` (the fixture runs the bots' browser on Chrome for Testing) | end-to-end (CI and locally) |
-| Start page, typing a search, opening example.com, tapping its link to iana.org, swipe scroll (more than 4% of pixels change), pinch zoom, menu Back, hand back and take control, full screen, landscape, background and resume | `JourneyTest.browser` on the CI emulator, screenshots 21 and 27–34 | end-to-end (CI emulator) |
+| Typed text and Return open Google's results, whose title reaches the stream; a click follows example.com's link | `InteropTest.typingReachesThePage`, `aClickFollowsALink` against the fixture's Chrome | end-to-end (CI) |
+| Start page and typing on the phone (the text arrives once); the address bar opens example.com | `JourneyTest.browser` on the CI emulator | end-to-end (CI emulator) |
+| Return from the phone's key row | `JourneyTest.browser`: fails, see above | failing |
+| Tapping a link, swipe scroll, pinch zoom, menu Back, hand back and take control, full screen, landscape, background and resume | `JourneyTest.browser`, screenshots 28–34: not reached while Return fails | not yet run |
 | Bots with their own VM desktop | That viewer streams over a channel that is not ported. Those bots get a sheet that says so and offers their browser | not implemented |
