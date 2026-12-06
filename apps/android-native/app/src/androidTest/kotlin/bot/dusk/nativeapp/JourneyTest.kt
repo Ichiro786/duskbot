@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,7 +40,7 @@ class JourneyTest {
 
     private fun openBot(name: String) {
         rule.waitUntil(30_000) { has("tile.$name") || has("row.$name") }
-        tag(if (has("tile.$name")) "tile.$name" else "row.$name").performClick()
+        tag(if (has("tile.$name")) "tile.$name" else "row.$name").performSemanticsAction(SemanticsActions.OnClick)
         await("chat")
         await("transcript")
     }
