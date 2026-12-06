@@ -24,7 +24,7 @@ Verification column:
 | 9 | Account sign-in, cloud picker | Not built | | The account service is not live (`mobile-readiness.md`) | |
 | 10 | AI data consent | Not built | | First-run consent screen | |
 | 11 | Home | Partial | Pinned carousel (AMOLED), grid (Tonal), dense list (Ink); sections, rooms, unread, working, waiting; long-press pin/unpin and mark read/unread | Drag reorder, collapsible sections, pull to refresh, open on desktop | emulator |
-| 12 | Search | Done | Every conversation through `/api/search`; a hit opens its conversation and highlights the message | Recent searches | CI build only |
+| 12 | Search | Done | Every conversation through `/api/search`; a hit opens its conversation and highlights the message | Recent searches | emulator (search screen) |
 | 13 | New bot | Done | Name, colour, body with a live preview | | CI build only |
 | 14 | Chat | Partial | History with paging back, streaming, markdown (headings, lists, tasks, quotes, tables, code with highlighting and copy), tool lines, stop, failed sends with retry and discard | Thinking blocks, digests, steer and queued messages | unit (markdown), emulator (history, send) |
 | 15 | Conversations per bot | Done | Switcher sheet, new, rename, delete, open from search or profile | | CI build only |
@@ -45,7 +45,7 @@ Verification column:
 | 30 | Outbox while offline | Partial | Failed sends stay with Retry; `sendId` keeps resends idempotent | Queue that survives a restart and sends itself when back online | CI build only |
 | 31 | Shortcuts, share, haptics, status bar | Partial | Share into the app (text), share a message out, haptics, edge to edge | App shortcuts | CI build only |
 | 32 | APK self-update | Not built | | | |
-| 33 | Bot profile | Done | Name, title, about, colour, body, pin, approval mode, conversations, routines | Soul, skills, memory | CI build only |
+| 33 | Bot profile | Done | Name, title, about, colour, body, pin, approval mode, conversations, routines | Soul, skills, memory | emulator (opens from the chat header) |
 
 Native-only rows from the brief:
 
