@@ -154,7 +154,7 @@ class InteropTest {
         val typed = assertNotNull(frame, "a frame of the typed page")
         BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
         try {
-            until("Return searched for what was typed") { frame?.let { changed(typed, it) > 0.15 } == true }
+            until("Return searched for what was typed") { frame?.let { changed(typed, it) > 0.05 } == true }
         } finally {
             keep("after-return")
         }

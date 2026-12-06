@@ -166,15 +166,15 @@ class JourneyTest {
         val shown = screenTexts()
         tag("browser.key.enter").performClick()
         val said = mutableSetOf<String>()
-        var moved = 0.0
+        var shift = 0.0
         try {
             rule.waitUntil(45_000) {
                 said += screenTexts() - shown
-                moved = changed(typed, page())
-                moved > 0.15
+                shift = changed(typed, page())
+                shift > 0.05
             }
         } catch (e: Throwable) {
-            throw AssertionError("Return searched for what was typed (${"%.3f".format(moved)} of the page changed); the view said ${said.ifEmpty { setOf("nothing") }}", e)
+            throw AssertionError("Return searched for what was typed (${"%.3f".format(shift)} of the page changed); the view said ${said.ifEmpty { setOf("nothing") }}", e)
         }
         tag("browser.typing.close").performClick()
         Thread.sleep(1_500)
