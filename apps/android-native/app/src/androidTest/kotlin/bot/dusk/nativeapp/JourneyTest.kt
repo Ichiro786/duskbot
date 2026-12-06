@@ -112,6 +112,9 @@ class JourneyTest {
     private fun inControl() = waitText("browser.status", "this phone drives the browser") { it.startsWith("You're in control ·") }
     private fun page(): Bitmap = tag("browser.screen").captureToImage().asAndroidBitmap()
 
+    private fun screenTexts(): Set<String> = rule.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+        .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text } }.toSet()
+
     /** The share of pixels that changed between two captures of the page. */
     private fun changed(a: Bitmap, b: Bitmap): Double {
         if (a.width != b.width || a.height != b.height) return 1.0
@@ -155,10 +158,21 @@ class JourneyTest {
 
         tag("browser.keyboard").performClick()
         rule.waitUntil(10_000) { seen("browser.typing") }
+        val empty = page()
         tag("browser.typing").performTextInput("pixel art")
-        Thread.sleep(400)
+        rule.waitUntil(15_000) { changed(empty, page()) > 0.002 }
+        Thread.sleep(500)
+        val before = screenTexts()
         tag("browser.key.enter").performClick()
-        waitText("browser.title", "typing and Enter reached the page's search field") { it.contains("pixel", ignoreCase = true) }
+        val said = mutableSetOf<String>()
+        try {
+            waitText("browser.title", "typing and Enter reached the page's search field") { title ->
+                said += screenTexts() - before
+                title.contains("pixel", ignoreCase = true)
+            }
+        } catch (e: Throwable) {
+            throw AssertionError("${e.message}; the view also said ${said.ifEmpty { setOf("nothing") }}", e)
+        }
         tag("browser.typing.close").performClick()
         Thread.sleep(1_500)
         saveShot("27-browser-typed")
