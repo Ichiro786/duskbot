@@ -253,7 +253,7 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
 @Composable
 fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false) {
     val haptic = rememberHaptic()
-    val workspace = LocalModel.current.workspace.value
+    val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     Box {
     Row(
@@ -283,15 +283,16 @@ fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean 
             }
         }
     }
-    if (workspace != null) DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
+    val ws = workspace
+    if (ws != null) DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
         DropdownMenuItem(text = { Text(if (bot.pinned) "Unpin" else "Pin to the top") }, onClick = {
             menu = false
-            workspace.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("pinned", kotlinx.serialization.json.JsonPrimitive(!bot.pinned)) })
+            ws.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("pinned", kotlinx.serialization.json.JsonPrimitive(!bot.pinned)) })
         })
         DropdownMenuItem(text = { Text(if (bot.unread) "Mark as read" else "Mark as unread") }, onClick = {
             menu = false
-            if (bot.unread) workspace.act { it.markRead(bot.id, null, bot.threadId) }
-            else workspace.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("unread", kotlinx.serialization.json.JsonPrimitive(true)) })
+            if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
+            else ws.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("unread", kotlinx.serialization.json.JsonPrimitive(true)) })
         })
     }
     }
