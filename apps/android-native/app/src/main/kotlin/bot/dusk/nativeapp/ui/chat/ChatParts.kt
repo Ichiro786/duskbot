@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Monitor
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
@@ -202,6 +203,7 @@ fun ChatBar(
     openProfile: () -> Unit,
     openTasks: () -> Unit,
     newTask: () -> Unit,
+    openComputer: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -238,12 +240,20 @@ fun ChatBar(
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
             } else Text("$memberCount bots", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
+        if (bot != null && openComputer != null) Box(contentAlignment = Alignment.Center) {
+            val live = bot.busy
+            IconButton(onClick = openComputer, modifier = Modifier.testTag("chat.computer")) {
+                Icon(Icons.Rounded.Monitor, if (live) "Computer, live" else "Computer")
+            }
+            if (live) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFF34C759), CircleShape))
+        }
         if (bot != null) Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
                 DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTask() }, modifier = Modifier.testTag("chat.new"))
                 DropdownMenuItem(text = { Text("Conversations") }, leadingIcon = { Icon(Icons.Rounded.Forum, null) }, onClick = { menu = false; openTasks() })
                 DropdownMenuItem(text = { Text("Bot profile") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { menu = false; openProfile() })
+                if (openComputer != null) DropdownMenuItem(text = { Text("Watch its computer") }, leadingIcon = { Icon(Icons.Rounded.Monitor, null) }, onClick = { menu = false; openComputer() })
             }
         }
     }

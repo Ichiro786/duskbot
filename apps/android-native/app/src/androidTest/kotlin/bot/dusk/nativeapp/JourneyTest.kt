@@ -49,6 +49,15 @@ class JourneyTest {
         await("transcript")
     }
 
+    private fun agentPage(page: String, loaded: String, shot: String) {
+        tag("agent.row.$page").performScrollTo().performClick()
+        await(loaded)
+        Thread.sleep(1_200)
+        saveShot(shot)
+        back()
+        await("profile")
+    }
+
     private fun back() {
         Espresso.closeSoftKeyboard()
         Espresso.pressBack()
@@ -128,9 +137,19 @@ class JourneyTest {
         tag("react.2").performClick()
         rule.waitUntil(15_000) { !has("menu") && has("reaction.chip") }
         saveShot("18-reaction-amoled")
+        tag("chat.computer").performClick()
+        rule.waitUntil(30_000) { has("browser.status") || has("computer.sheet") }
+        Thread.sleep(2_500)
+        saveShot("21-computer-amoled")
+        back()
+        await("chat")
         tag("chat.header").performClick()
         await("profile")
         saveShot("11-profile")
+        agentPage("model", "agent.model", "22-agent-model")
+        agentPage("instructions", "instructions.field", "23-agent-instructions")
+        agentPage("memory", "agent.memory", "24-agent-memory")
+        agentPage("skills", "agent.skills", "25-agent-skills")
         back()
         await("chat")
         back()

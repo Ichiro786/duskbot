@@ -85,6 +85,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.Alignment
+import bot.dusk.nativeapp.ui.computer.ComputerSheet
+import bot.dusk.nativeapp.ui.computer.opensBrowserDirectly
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.material.icons.rounded.Image
 import bot.dusk.nativeapp.protocol.pinnedMessageId
@@ -146,6 +148,7 @@ fun ChatScreen(
     focusMessage: String?,
     onBack: () -> Unit,
     openProfile: () -> Unit,
+    openBrowser: (String?) -> Unit = {},
 ) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
@@ -183,7 +186,7 @@ fun ChatScreen(
         if (unread && online) ws.act { it.markRead(bot?.id, room?.id, threadId) }
     }
 
-    Conversation(model, ws, state, bot, room?.name, room?.memberIds.orEmpty(), threadId, messages, composer, focusMessage, onBack, openProfile)
+    Conversation(model, ws, state, bot, room?.name, room?.memberIds.orEmpty(), threadId, messages, composer, focusMessage, onBack, openProfile, openBrowser)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -201,6 +204,7 @@ private fun Conversation(
     focusMessage: String?,
     onBack: () -> Unit,
     openProfile: () -> Unit,
+    openBrowser: (String?) -> Unit,
 ) {
     val haze = LocalHaze.current
     val snackbar = LocalSnackbar.current
@@ -239,6 +243,11 @@ private fun Conversation(
     val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
     var viewing by remember { mutableStateOf<String?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
+    var computerOpen by remember { mutableStateOf(false) }
+    val cloudHome by produceState(false, ws.client) { value = runCatching { ws.client?.cloudHome() == true }.getOrDefault(false) }
+    val openComputer: (() -> Unit)? = bot?.takeIf { it.hasBrowser || it.computer != "off" }?.let { b ->
+        { if (opensBrowserDirectly(b, cloudHome)) openBrowser(threadId) else computerOpen = true }
+    }
     var highlighted by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Pending?>(null) }
 
@@ -346,7 +355,7 @@ private fun Conversation(
         }
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-            ChatBar(LocalDusk.current.chat, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            ChatBar(LocalDusk.current.chat, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer)
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 PinnedBar(
@@ -431,6 +440,7 @@ private fun Conversation(
 
         viewing?.let { path -> ImageViewer(ws, path) { viewing = null } }
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
+        if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId) })
     }
 
     deleting?.let { message ->

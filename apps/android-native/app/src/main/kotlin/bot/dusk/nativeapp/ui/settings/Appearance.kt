@@ -202,7 +202,7 @@ private fun ChoiceCard(label: String, selected: Boolean, tag: String, modifier: 
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(ratio).border(ring, ringColor, shape).padding(ring).clip(shape)) {
             preview()
-            AnimatedVisibility(selected, Modifier.align(Alignment.BottomEnd).padding(6.dp), enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
+            androidx.compose.animation.AnimatedVisibility(selected, Modifier.align(Alignment.BottomEnd).padding(6.dp), enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(), exit = scaleOut() + fadeOut()) {
                 Box(Modifier.size(22.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Check, null, Modifier.size(15.dp), tint = scheme.onPrimary)
                 }

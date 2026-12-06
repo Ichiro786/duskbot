@@ -35,6 +35,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
@@ -130,7 +134,7 @@ fun BodyChoices(selected: String?, color: String?, onPick: (String) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutines: () -> Unit, openChat: (String?) -> Unit) {
+fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutines: () -> Unit, openChat: (String?) -> Unit, openAgent: (String) -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return Loading(Modifier.fillMaxSize())
     val state by ws.state.collectAsStateWithLifecycle()
@@ -184,6 +188,13 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
         ProfileFields(bot) { name, title, description ->
             patch { if (name != bot.name) put("name", name); if (title != bot.title) put("title", title); if (description != bot.description) put("description", description) }
         }
+
+        SectionLabel("Agent")
+        AgentRow("Model", bot.model?.model?.let { m -> listOfNotNull(m, bot.model?.effort).joinToString(" · ") } ?: "The engine's default", Icons.Rounded.Memory, "agent.row.model") { openAgent("model") }
+        AgentRow("Instructions", "Personality and standing rules", Icons.Rounded.Psychology, "agent.row.instructions") { openAgent("instructions") }
+        AgentRow("Memory", "What it keeps between conversations", Icons.AutoMirrored.Rounded.MenuBook, "agent.row.memory") { openAgent("memory") }
+        AgentRow("Skills", "Playbooks it can follow", Icons.Rounded.Extension, "agent.row.skills") { openAgent("skills") }
+        AgentRow("Routines", "Scheduled and repeating work", Icons.Rounded.Schedule, "agent.row.routines", openRoutines)
 
         SectionLabel("Colour")
         ColorChoices(bot.color) { patch { put("color", it) } }
