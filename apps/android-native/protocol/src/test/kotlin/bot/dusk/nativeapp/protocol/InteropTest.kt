@@ -172,21 +172,30 @@ class InteropTest {
     }
 
     /** Typing and Return reach the focused field of a real page once each: Google's search box, through the phone's client. */
-    @Test fun typingReachesThePage() = runBlocking {
+    @Test fun typingReachesThePage() = searches("duskinterop", keyboardOpen = false)
+
+    /** The same with the page as short as the phone's keyboard leaves it, and Return as soon after the text as the phone sends it. */
+    @Test fun typingReachesAPageAboveTheKeyboard() = searches("duskkeyboard", keyboardOpen = true)
+
+    private fun searches(word: String, keyboardOpen: Boolean) = runBlocking {
         val f = fixture
         assumeTrue("no fixture", f != null)
         assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
         val (client, view) = liveView(f, this)
         view.open(START_PAGE) { it == "Google" }
-        view.send(BrowserInput.text("duskinterop"))
-        view.settle(2_000)
-        view.keep("after-typing")
+        if (keyboardOpen) {
+            view.send(listOf(BrowserInput.resize(412, 380)))
+            view.settle(1_000)
+        }
+        view.send(BrowserInput.text(word))
+        view.settle(if (keyboardOpen) 500 else 2_000)
+        view.keep("$word-typed")
         assertNotNull(view.frame, "a frame of the typed page")
         view.send(BrowserInput.key(BrowserInput.Key.Enter))
         try {
-            view.until("Return searched for what was typed") { view.addresses.any { "duskinterop" in it } }
+            view.until("Return searched for what was typed") { view.addresses.any { word in it } }
         } finally {
-            view.keep("after-return")
+            view.keep("$word-return")
         }
         view.close()
         client.transport.close()
