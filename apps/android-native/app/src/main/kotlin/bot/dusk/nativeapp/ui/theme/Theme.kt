@@ -1,6 +1,10 @@
 package bot.dusk.nativeapp.ui.theme
 
+import android.app.Activity
 import android.os.Build
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -147,6 +151,15 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
             (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f),
             scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
             appearance.haptics, appearance.reducedMotion)
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 
     val density = LocalDensity.current
