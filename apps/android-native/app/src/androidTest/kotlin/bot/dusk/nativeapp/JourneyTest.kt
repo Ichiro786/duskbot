@@ -176,7 +176,7 @@ class JourneyTest {
                 shift > 0.03
             }
         } catch (e: Throwable) {
-            throw AssertionError("Return searched for what was typed (${"%.3f".format(shift)} of the page changed); the view said ${said.ifEmpty { setOf("nothing") }}", e)
+            throw AssertionError("Return searched for what was typed (${"%.3f".format(shift)} of the page changed); the title reads \"${text("browser.title")}\", the status \"${text("browser.status")}\"; the view said ${said.ifEmpty { setOf("nothing") }}", e)
         }
         tag("browser.typing.close").performClick()
         Thread.sleep(1_500)
