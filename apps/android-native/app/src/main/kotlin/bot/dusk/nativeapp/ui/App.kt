@@ -152,9 +152,11 @@ private fun Graph(nav: NavHostController, model: AppModel, appearance: Appearanc
         }
         composable(Routes.SEARCH) {
             SearchScreen(model, onBack = { nav.popBackStack() }, open = { hit ->
+                val bot = hit.botId
+                val group = hit.groupId
                 when {
-                    hit.botId != null -> nav.navigate(Routes.chat(hit.botId, hit.threadId, hit.messageId))
-                    hit.groupId != null -> nav.navigate(Routes.room(hit.groupId))
+                    bot != null -> nav.navigate(Routes.chat(bot, hit.threadId, hit.messageId))
+                    group != null -> nav.navigate(Routes.room(group))
                 }
             })
         }

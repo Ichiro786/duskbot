@@ -3,7 +3,6 @@ package bot.dusk.nativeapp.ui.theme
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -155,11 +154,7 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
         LocalDusk provides tokens,
         LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
     ) {
-        if (appearance.reducedMotion) {
-            MaterialTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
-        } else {
-            MaterialExpressiveTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
-        }
+        MaterialTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
     }
 }
 
