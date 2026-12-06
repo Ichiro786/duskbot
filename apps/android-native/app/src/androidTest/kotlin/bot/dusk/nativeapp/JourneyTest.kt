@@ -166,6 +166,8 @@ class JourneyTest {
         Thread.sleep(500)
         val typed = page()
         val shown = screenTexts()
+        val returnKey = tag("browser.key.enter").fetchSemanticsNode().boundsInRoot
+        assertTrue("Return is in view ($returnKey)", returnKey.left >= 0f && returnKey.right <= tag("app").fetchSemanticsNode().size.width)
         tag("browser.key.enter").performClick()
         val said = mutableSetOf<String>()
         var shift = 0.0

@@ -678,9 +678,11 @@ private fun KeyLine(session: BrowserSession, onClose: () -> Unit) {
             KeyChip(null, Icons.Rounded.KeyboardArrowUp, "Up", BrowserInput.Key.Up, session)
             KeyChip(null, Icons.Rounded.KeyboardArrowDown, "Down", BrowserInput.Key.Down, session)
             KeyChip("→", null, "Right", BrowserInput.Key.Right, session)
-            KeyChip(null, Icons.AutoMirrored.Rounded.Backspace, "Delete backwards", BrowserInput.Key.Backspace, session)
-            KeyChip(null, Icons.AutoMirrored.Rounded.KeyboardReturn, "Return", BrowserInput.Key.Enter, session)
         }
+        Spacer(Modifier.width(6.dp))
+        KeyChip(null, Icons.AutoMirrored.Rounded.Backspace, "Delete backwards", BrowserInput.Key.Backspace, session)
+        Spacer(Modifier.width(6.dp))
+        KeyChip(null, Icons.AutoMirrored.Rounded.KeyboardReturn, "Return", BrowserInput.Key.Enter, session)
         BasicTextField(
             value,
             onValueChange = { next ->
