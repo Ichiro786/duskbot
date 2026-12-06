@@ -80,10 +80,10 @@ const companionPairing = await pairing({ companion: [{ url: companionUrl, kind: 
 
 await owner("POST", `/api/bots/${botId}/messages`, { text: "Say hello in one short sentence.", sendId: crypto.randomUUID() });
 for (const [name, color, mascotBody, pinned] of [["Quill", "purple", "drip", true], ["Tally", "green", "loaf", true], ["Nova", "blue", "boxo", false]] as const) {
-  const made = await owner("POST", "/api/bots", { name, color, mascotBody });
-  if (pinned && made.body?.bot?.id) await owner("PATCH", `/api/bots/${made.body.bot.id}`, { pinned: true });
+  const made = await owner("POST", "/api/bots", { name });
+  if (made.body?.bot?.id) await owner("PATCH", `/api/bots/${made.body.bot.id}`, { color, mascotBody, pinned });
 }
-await owner("PATCH", `/api/bots/${botId}`, { pinned: true });
+await owner("PATCH", `/api/bots/${botId}`, { color: "orange", mascotBody: "hoot", pinned: true });
 writeFileSync(out, JSON.stringify({
   harness, relayBase, companion, botId,
   relay: { link: relayPairing.link, code: relayPairing.code ?? null },

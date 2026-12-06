@@ -5,12 +5,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -84,9 +84,11 @@ fun AppRoot(model: AppModel) {
         val haze = remember { HazeState() }
         val nav = rememberNavController()
         CompositionLocalProvider(LocalSnackbar provides snackbar, LocalModel provides model, LocalHaze provides haze) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).testTag("app")) {
+            Surface(Modifier.fillMaxSize().testTag("app"), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+            Box(Modifier.fillMaxSize()) {
                 Graph(nav, model, settled, start = if (vault.places.isEmpty()) Routes.PAIR else Routes.HOME)
                 SnackbarHost(snackbar, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+            }
             }
             Errors(model, snackbar)
             OpenLinks(model, nav)
