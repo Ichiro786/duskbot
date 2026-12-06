@@ -72,7 +72,7 @@ data class MenuHeader(val label: String) : MenuEntry
 
 data object MenuDivider : MenuEntry
 
-private data class OpenMenu(val anchor: Rect, val entries: List<MenuEntry>, val tag: String, val id: Long)
+internal data class OpenMenu(val anchor: Rect, val entries: List<MenuEntry>, val tag: String, val id: Long)
 
 /** The app's one menu layer: [show] opens a frosted menu by the given anchor, drawn in the window so it blurs what is behind it. */
 @Stable
