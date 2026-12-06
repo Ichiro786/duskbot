@@ -42,6 +42,21 @@ class VectorsTest {
 
     @Test fun relayFrameOpens() {
         val f = v.obj("frame")!!
+        val sealedAt = WireJson.parseToJsonElement(String(Codec.unseal(Codec.unbase64(f.str("key")!!), "${f.str("channel")}|to-app", f.str("sealed")!!))).jsonObject.long("ts")!!
+        val rfc = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+        RelayClock.note(rfc.format(java.time.Instant.ofEpochMilli(sealedAt).atZone(java.time.ZoneOffset.UTC)))
+        try { openFrames(f) } finally { RelayClock.note(rfc.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC))) }
+    }
+
+    @Test fun staleFramesAreRefused() {
+        val f = v.obj("frame")!!
+        RelayClock.note(java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME.format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC)))
+        val sealedAt = WireJson.parseToJsonElement(String(Codec.unseal(Codec.unbase64(f.str("key")!!), "${f.str("channel")}|to-app", f.str("sealed")!!))).jsonObject.long("ts")!!
+        org.junit.Assume.assumeTrue(System.currentTimeMillis() - sealedAt > FrameGuard.SKEW_MS)
+        assertNull(RelayFrames.open(Codec.unbase64(f.str("key")!!), f.str("channel")!!, "to-app", f.str("sealed")!!, FrameGuard()))
+    }
+
+    private fun openFrames(f: JsonObject) {
         val frame = assertNotNull(RelayFrames.open(Codec.unbase64(f.str("key")!!), f.str("channel")!!, "to-app", f.str("sealed")!!, FrameGuard()))
         assertEquals("head", frame.str("t"))
         kotlin.test.assertFails("a frame for the other direction does not open") { RelayFrames.open(Codec.unbase64(f.str("key")!!), f.str("channel")!!, "to-vps", f.str("sealed")!!, FrameGuard()) }
