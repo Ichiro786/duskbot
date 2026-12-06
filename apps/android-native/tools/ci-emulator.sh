@@ -2,7 +2,8 @@
 # Runs on the CI emulator: installs the debug app and its tests, runs them against the phone fixture, and pulls
 # the screenshots they took.
 set -uo pipefail
-apk_dir="$1"; out="$2"; link_file="$3"
+apk_dir="$1"; out="$2"; link_file="$3"; baseline="${4:-}"; upgrade_link="${5:-}"
+pkg=bot.dusk.nativeapp.debug
 mkdir -p "$out"
 adb wait-for-device
 adb shell settings put global window_animation_scale 0
@@ -11,11 +12,25 @@ adb shell settings put global animator_duration_scale 0
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put global hide_error_dialogs 1
 adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null
-adb install -r -g "$apk_dir/app-debug.apk"
+from=""
+if [ -n "$baseline" ] && [ -f "$baseline/app-debug.apk" ] && [ -s "$upgrade_link" ]; then
+  adb install -g "$baseline/app-debug.apk" > "$out/upgrade.txt" 2>&1
+  from=$(adb shell dumpsys package "$pkg" | grep -m1 versionName | sed 's/.*versionName=//' | tr -d '\r ')
+  adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$upgrade_link")' $pkg" > /dev/null
+  sleep 30
+  adb shell am force-stop "$pkg"
+  echo "the last release, $from, paired; installing this build over it" >> "$out/upgrade.txt"
+fi
+adb install -r -g "$apk_dir/app-debug.apk" >> "$out/upgrade.txt" 2>&1 || { cat "$out/upgrade.txt"; exit 1; }
 adb install -r -g "$apk_dir/app-debug-androidTest.apk"
+runner=$pkg.test/androidx.test.runner.AndroidJUnitRunner
+if [ -n "$from" ]; then
+  adb shell am instrument -w -r -e class bot.dusk.nativeapp.UpgradeTest -e upgradedFrom "$from" "$runner" | tee -a "$out/upgrade.txt"
+  grep -q "^OK (1 test)" "$out/upgrade.txt" || { cp "$out/upgrade.txt" "$out/instrument.txt"; exit 1; }
+fi
 link=$(python3 -c "import base64,sys; print(base64.urlsafe_b64encode(open(sys.argv[1]).read().strip().encode()).decode().rstrip('='))" "$link_file")
-adb shell am instrument -w -r -e pairLinkB64 "$link" bot.dusk.nativeapp.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
-adb exec-out run-as bot.dusk.nativeapp.debug sh -c 'cd files/shots 2>/dev/null && tar cf - .' > "$out/shots.tar" || true
+adb shell am instrument -w -r -e notClass bot.dusk.nativeapp.UpgradeTest -e pairLinkB64 "$link" "$runner" | tee "$out/instrument.txt"
+adb exec-out run-as "$pkg" sh -c 'cd files/shots 2>/dev/null && tar cf - .' > "$out/shots.tar" || true
 mkdir -p "$out/shots" && tar xf "$out/shots.tar" -C "$out/shots" 2>/dev/null; rm -f "$out/shots.tar"
 adb logcat -d > "$out/logcat.txt" || true
 {

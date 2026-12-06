@@ -72,6 +72,11 @@ const relayPairing = await pairing({}, true);
 const phoneHost = process.env.PHONE_HOST;
 const companionUrl = phoneHost ? companion.replace("127.0.0.1", phoneHost) : companion;
 const companionPairing = await pairing({ companion: [{ url: companionUrl, kind: "lan", priority: 30 }] }, false);
+// the last release pairs with its own link before it is upgraded to this build
+if (process.env.UPGRADE_LINK_OUT) {
+  const earlier = await pairing({ companion: [{ url: companionUrl, kind: "lan", priority: 30 }] }, false);
+  writeFileSync(process.env.UPGRADE_LINK_OUT, earlier.link);
+}
 
 await owner("POST", `/api/bots/${botId}/messages`, { text: "Say hello in one short sentence.", sendId: crypto.randomUUID() });
 for (const [name, color, mascotBody, pinned] of [["Quill", "purple", "drip", true], ["Tally", "green", "loaf", true], ["Nova", "blue", "boxo", false]] as const) {

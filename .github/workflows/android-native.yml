@@ -134,6 +134,9 @@ jobs:
     timeout-minutes: 50
     permissions:
       contents: write
+      actions: read
+    env:
+      UPGRADE_FROM_RUN: "47691427425"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +145,11 @@ jobs:
         with:
           name: duskbot-native-debug-apk
           path: ${{ runner.temp }}/apk
+      - name: The 0.2 build people have installed, to upgrade from
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$UPGRADE_FROM_RUN" -R "$GITHUB_REPOSITORY" -n duskbot-native-debug-apk -D "$RUNNER_TEMP/baseline" || echo "::warning::the 0.2 build from run $UPGRADE_FROM_RUN is gone; the upgrade test does not run"
       - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -169,6 +177,7 @@ jobs:
         env:
           PHONE_HOST: 10.0.2.2
           LINK_OUT: ${{ runner.temp }}/link.txt
+          UPGRADE_LINK_OUT: ${{ runner.temp }}/upgrade-link.txt
         run: |
           node --experimental-strip-types apps/android-native/tools/phone-fixture.ts "$RUNNER_TEMP/fixture.json" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/link.txt" ] && exit 0; sleep 2; done
@@ -188,7 +197,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           working-directory: apps/android-native
-          script: ./tools/ci-emulator.sh "$RUNNER_TEMP/apk" "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/link.txt"
+          script: ./tools/ci-emulator.sh "$RUNNER_TEMP/apk" "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/link.txt" "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/upgrade-link.txt"
       - name: Report instrumentation failures
         if: failure()
         run: |
