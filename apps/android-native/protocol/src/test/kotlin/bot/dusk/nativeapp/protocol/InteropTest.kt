@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assume.assumeTrue
@@ -106,23 +107,18 @@ class InteropTest {
         client.transport.close()
     }
 
-    /** Typing and Return reach the focused field of a real page once each: Google's search box, through the phone's client. */
-    @Test fun typingReachesThePage() = runBlocking {
-        val f = fixture
-        assumeTrue("no fixture", f != null)
-        assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
-        val client = Connector(companion(f).place, companion(f).token, null).connect().client
-        val botId = f.str("botId")!!
-        val events = kotlinx.coroutines.channels.Channel<LiveEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
-        val stream = launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
+    /** One phone-sized live view of the fixture's browser, held by this client, with what it has heard so far. */
+    private class LiveView(private val client: WorkspaceClient, private val botId: String, private val scope: kotlinx.coroutines.CoroutineScope) {
+        private val events = kotlinx.coroutines.channels.Channel<LiveEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        private val stream = scope.launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
+        private val began = System.currentTimeMillis()
+        private val heard = mutableListOf<String>()
+        private val pages = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
         var viewer = ""
         var titles = listOf<String>()
         var frame: ByteArray? = null
         val addresses = mutableListOf<String>()
-        val heard = mutableListOf<String>()
-        val began = System.currentTimeMillis()
-        val seen = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
-        fun keep(name: String) { frame?.let { File(seen, "$name.jpg").writeBytes(it) } }
+
         suspend fun watch(what: String, ok: () -> Boolean) {
             while (!ok()) {
                 when (val event = events.receive()) {
@@ -134,7 +130,7 @@ class InteropTest {
                     }
                     is LiveEvent.Frame -> {
                         frame = event.jpeg
-                        if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
+                        if (viewer.isNotEmpty()) scope.launch { client.browserAction(botId, viewer, buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
                     }
                     is LiveEvent.Url -> {
                         addresses += event.url
@@ -145,27 +141,91 @@ class InteropTest {
                 }
             }
         }
+
         suspend fun until(what: String, ms: Long = 60_000, ok: () -> Boolean) {
             kotlinx.coroutines.withTimeoutOrNull(ms) { watch(what, ok) } ?: throw AssertionError("$what; the tab reads $titles\n" + heard.takeLast(30).joinToString("\n"))
         }
-        until("ready") { viewer.isNotEmpty() }
-        client.browserAction(botId, viewer, BrowserInput.simple("take"))
-        client.browserAction(botId, viewer, BrowserInput.navigate(START_PAGE))
-        until("the start page") { titles.any { it == "Google" } }
-        kotlinx.coroutines.delay(2_000)
-        BrowserInput.text("duskinterop").forEach { client.browserAction(botId, viewer, it) }
-        kotlinx.coroutines.withTimeoutOrNull(2_000) { watch("typing") { false } }
-        keep("after-typing")
-        assertNotNull(frame, "a frame of the typed page")
-        BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
-        try {
-            until("Return searched for what was typed") { addresses.any { "duskinterop" in it } }
-        } finally {
-            keep("after-return")
+
+        suspend fun settle(ms: Long) { kotlinx.coroutines.withTimeoutOrNull(ms) { watch("settling") { false } } }
+
+        suspend fun send(inputs: List<JsonObject>) = inputs.forEach { client.browserAction(botId, viewer, it) }
+
+        fun keep(name: String) { frame?.let { File(pages, "$name.jpg").writeBytes(it) } }
+
+        suspend fun open(url: String, title: (String) -> Boolean) {
+            until("ready") { viewer.isNotEmpty() }
+            client.browserAction(botId, viewer, BrowserInput.simple("take"))
+            client.browserAction(botId, viewer, BrowserInput.navigate(url))
+            until("$url opened") { titles.any(title) }
+            settle(2_000)
         }
-        client.browserAction(botId, viewer, BrowserInput.simple("release"))
-        stream.cancel()
+
+        suspend fun close() {
+            client.browserAction(botId, viewer, BrowserInput.simple("release"))
+            stream.cancel()
+        }
+    }
+
+    private suspend fun liveView(f: JsonObject, scope: kotlinx.coroutines.CoroutineScope): Pair<WorkspaceClient, LiveView> {
+        val client = Connector(companion(f).place, companion(f).token, null).connect().client
+        return client to LiveView(client, f.str("botId")!!, scope)
+    }
+
+    /** Typing and Return reach the focused field of a real page once each: Google's search box, through the phone's client. */
+    @Test fun typingReachesThePage() = runBlocking {
+        val f = fixture
+        assumeTrue("no fixture", f != null)
+        assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
+        val (client, view) = liveView(f, this)
+        view.open(START_PAGE) { it == "Google" }
+        view.send(BrowserInput.text("duskinterop"))
+        view.settle(2_000)
+        view.keep("after-typing")
+        assertNotNull(view.frame, "a frame of the typed page")
+        view.send(BrowserInput.key(BrowserInput.Key.Enter))
+        try {
+            view.until("Return searched for what was typed") { view.addresses.any { "duskinterop" in it } }
+        } finally {
+            view.keep("after-return")
+        }
+        view.close()
         client.transport.close()
+    }
+
+    /** A click on a real page's link, sent as the phone sends a tap, follows the link. */
+    @Test fun aClickFollowsALink() = runBlocking {
+        val f = fixture
+        assumeTrue("no fixture", f != null)
+        assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
+        val (client, view) = liveView(f, this)
+        view.open("https://example.com/") { it.isNotBlank() && it != "Google" }
+        view.keep("before-click")
+        val link = assertNotNull(blueAt(assertNotNull(view.frame, "a frame of example.com")), "example.com shows a link")
+        val at = view.addresses.size
+        view.send(listOf(
+            BrowserInput.mouse("mouseMoved", link.first, link.second),
+            BrowserInput.mouse("mousePressed", link.first, link.second),
+            BrowserInput.mouse("mouseReleased", link.first, link.second),
+        ))
+        try {
+            view.until("a click at ${link.first.toInt()},${link.second.toInt()} followed the link") { view.addresses.drop(at).any { "example.com" !in it } }
+        } finally {
+            view.keep("after-click")
+        }
+        view.close()
+        client.transport.close()
+    }
+
+    /** The middle of a frame's link-blue pixels, in the frame's own pixels, which are the page's at a device scale of 1. */
+    private fun blueAt(jpeg: ByteArray): Pair<Float, Float>? {
+        val image = javax.imageio.ImageIO.read(jpeg.inputStream())
+        var sx = 0L; var sy = 0L; var n = 0
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val p = image.getRGB(x, y)
+            val r = p shr 16 and 255; val g = p shr 8 and 255; val b = p and 255
+            if (b - r > 45 && b - g > 30 && b > 90) { sx += x; sy += y; n++ }
+        }
+        return if (n < 12) null else sx.toFloat() / n to sy.toFloat() / n
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {

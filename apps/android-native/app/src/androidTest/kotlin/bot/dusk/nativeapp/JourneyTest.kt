@@ -199,8 +199,17 @@ class JourneyTest {
 
         val link = linkAt(page())
         assertTrue("example.com shows its link", link != null)
+        val onExample = screenTexts()
         tag("browser.screen").performTouchInput { click(link!!) }
-        waitText("browser.status", "a tap on the link followed it") { it.endsWith("iana.org") }
+        val notices = mutableSetOf<String>()
+        try {
+            rule.waitUntil(45_000) {
+                notices += screenTexts() - onExample
+                text("browser.status").let { it.startsWith("You're in control ·") && !it.endsWith("example.com") }
+            }
+        } catch (e: Throwable) {
+            throw AssertionError("a tap at $link followed the link; browser.status reads \"${text("browser.status")}\"; the view said ${notices.ifEmpty { setOf("nothing") }}", e)
+        }
         Thread.sleep(2_500)
         val top = page()
         tag("browser.screen").performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.3f, durationMillis = 400) }
