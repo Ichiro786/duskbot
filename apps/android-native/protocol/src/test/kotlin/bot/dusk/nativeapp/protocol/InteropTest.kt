@@ -117,12 +117,18 @@ class InteropTest {
         val stream = launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
         var viewer = ""
         var titles = listOf<String>()
+        var frame: ByteArray? = null
+        val seen = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
+        fun keep(name: String) { frame?.let { File(seen, "$name.jpg").writeBytes(it) } }
         suspend fun watch(what: String, ok: () -> Boolean) {
             while (!ok()) {
                 when (val event = events.receive()) {
                     is LiveEvent.Ready -> viewer = event.viewerId
                     is LiveEvent.Tabs -> titles = event.tabs.filter { it.active }.map { it.title }
-                    is LiveEvent.Frame -> if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
+                    is LiveEvent.Frame -> {
+                        frame = event.jpeg
+                        if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
+                    }
                     is LiveEvent.Failed -> error("$what: the browser failed: ${event.message}")
                     else -> Unit
                 }
@@ -137,9 +143,14 @@ class InteropTest {
         until("the start page") { titles.any { it == "Google" } }
         kotlinx.coroutines.delay(2_000)
         BrowserInput.text("duskinterop").forEach { client.browserAction(botId, viewer, it) }
-        kotlinx.coroutines.delay(1_000)
+        kotlinx.coroutines.withTimeoutOrNull(2_000) { watch("typing") { false } }
+        keep("after-typing")
         BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
-        until("Return searched for what was typed") { titles.any { "duskinterop" in it } }
+        try {
+            until("Return searched for what was typed") { titles.any { "duskinterop" in it } }
+        } finally {
+            keep("after-return")
+        }
         assertTrue(titles.none { "duskinteropduskinterop" in it }, "the text went in once: $titles")
         client.browserAction(botId, viewer, BrowserInput.simple("release"))
         stream.cancel()

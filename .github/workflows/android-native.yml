@@ -123,7 +123,7 @@ jobs:
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/fixture.json" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/fixture.log"; exit 1
       - name: Interop tests
-        run: ./gradlew --no-daemon --console=plain :protocol:test --tests '*InteropTest*' -Ddusk.fixture="$RUNNER_TEMP/fixture.json" > interop.log 2>&1 || { tail -80 interop.log; tail -40 "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log | grep -viE "token|secret|dusk_sess|code=" | tail -40; python3 tools/ci-annotate.py "interop" interop.log protocol/build/test-results; exit 1; }
+        run: ./gradlew --no-daemon --console=plain :protocol:test --tests '*InteropTest*' -Ddusk.fixture="$RUNNER_TEMP/fixture.json" > interop.log 2>&1 || { tail -80 interop.log; tail -40 "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log | grep -viE "token|secret|dusk_sess|code=" | tail -40; for p in protocol/build/interop-pages/*.jpg; do [ -f "$p" ] && { echo "::group::Interop page $(basename "$p") (JPEG, base64)"; base64 -w 1000 "$p"; echo "::endgroup::"; }; done; python3 tools/ci-annotate.py "interop" interop.log protocol/build/test-results; exit 1; }
       - name: Every interop test ran
         run: python3 -c "import glob,re,sys; x=open(glob.glob('protocol/build/test-results/test/*InteropTest.xml')[0]).read(); m=re.search(r'tests=\"(\d+)\" skipped=\"(\d+)\"',x); print(m.group(0)); sys.exit(0 if m and m.group(2)=='0' and int(m.group(1))>=4 else 1)"
 
