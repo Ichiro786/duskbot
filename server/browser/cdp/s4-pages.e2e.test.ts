@@ -121,6 +121,18 @@ suite("S4 pages, tabs and page state on real Chrome", () => {
     await expect(page.forward()).rejects.toThrow(/no later page/);
   });
 
+  it("tells when a refresh of the targets finds a new title", async () => {
+    await open(`<button id="b" onclick="history.pushState({}, '', '?q=later'); document.title = 'later'">go</button>`);
+    const titles: string[] = [];
+    const off = page.onTitle(() => titles.push(page.title()));
+    await page.evaluate(`document.getElementById("b").click()`);
+    await run.browser.refreshTargets();
+    off();
+    expect(titles.at(-1)).toBe("later");
+    await run.browser.refreshTargets();
+    expect(titles.filter((title) => title === "later")).toHaveLength(1);
+  });
+
   it("answers alert, confirm and prompt, and refuses other work while one is open", async () => {
     await open(`<button id="a" onclick="alert('note'); document.body.dataset.alerted = 'yes'">alert</button>
       <button id="c" onclick="document.body.dataset.confirmed = String(confirm('sure?'))">confirm</button>

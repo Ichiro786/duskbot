@@ -86,6 +86,7 @@ export class CdpPage implements ActionContext, WaitContext {
   #url: string;
   #title: string;
   #crashed = false;
+  readonly #titleListeners = new Set<() => void>();
   #devicePixelRatio: number | null = null;
   #documentStatus: { loaderId: string; status: number } | null = null;
   #emulated: { width: number; height: number; zoom: number } | null = null;
@@ -157,8 +158,16 @@ export class CdpPage implements ActionContext, WaitContext {
   }
 
   updateInfo(info: Pick<TargetInfo, "url" | "title">): void {
+    const retitled = info.title !== this.#title;
     this.#url = info.url;
     this.#title = info.title;
+    if (retitled) for (const listener of this.#titleListeners) listener();
+  }
+
+  /** Called when the page's title changes, also when a script changes it after the page loaded. */
+  onTitle(listener: () => void): () => void {
+    this.#titleListeners.add(listener);
+    return () => this.#titleListeners.delete(listener);
   }
 
   markCrashed(): void {
