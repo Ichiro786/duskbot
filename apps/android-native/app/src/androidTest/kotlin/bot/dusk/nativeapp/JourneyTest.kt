@@ -242,6 +242,72 @@ class JourneyTest {
         rule.explained("journey") { walk() }
     }
 
+    /** Pinned bots reorder by dragging; a bot and another make a room where everyone answers; @ suggests its members. */
+    private fun rooms(model: AppModel) {
+        val ws = model.workspace.value!!
+        fun pinnedNames() = ws.state.value.bots.filter { it.pinned && !it.hidden }.map { it.name }
+        val before = pinnedNames()
+        assertTrue("the fixture pins three bots", before.size >= 3)
+        tag("home.bot.reorder").performClick()
+        await("home.reorder")
+        val rowPx = 64f * rule.activity.resources.displayMetrics.density
+        rule.onNodeWithTag("reorder.handle.${before[0]}").performTouchInput {
+            down(center)
+            repeat(30) { moveBy(Offset(0f, rowPx * 1.2f / 30f)) }
+            up()
+        }
+        rule.waitUntil(15_000) { pinnedNames().first() != before[0] }
+        assertEquals("the dragged bot moved down one place", before[0], pinnedNames()[1])
+        Thread.sleep(400)
+        saveShot("38-pinned-reorder")
+        tag("home.reorder.done").performClick()
+        rule.waitUntil(10_000) { !has("home.reorder") }
+        assertEquals("a pinned bot is never listed twice", 0, rule.onAllNodesWithTag("row.${before[0]}").fetchSemanticsNodes().size)
+
+        rule.onNodeWithTag("row.Nova").performTouchInput { longClick() }
+        await("home.bot.menu")
+        tag("home.bot.select").performClick()
+        await("select.bar")
+        waitText("select.count", "one picked") { it.startsWith("1") }
+        Thread.sleep(400)
+        saveShot("39-home-select")
+        tag("select.room").performClick()
+        await("room.new")
+        tag("room.name").performTextInput("Crew")
+        Espresso.closeSoftKeyboard()
+        tag("room.member.Quill").performClick()
+        tag("mode.everyone").performScrollTo().performClick()
+        Thread.sleep(500)
+        saveShot("40-new-room")
+        tag("room.create").performScrollTo().performClick()
+        rule.waitUntil(30_000) { ws.state.value.rooms.any { it.name == "Crew" } && !has("room.new") }
+        await("chat")
+        val field = rule.onNodeWithTag(ComposerTags.FIELD)
+        field.performTextInput("@Qu")
+        await("mention.Quill")
+        Thread.sleep(400)
+        saveShot("41-room-mention")
+        tag("mention.Quill").performClick()
+        rule.waitUntil(5_000) {
+            rule.onNodeWithTag(ComposerTags.FIELD).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().startsWith("@Quill ")
+        }
+        field.performTextInput("say hi in three words")
+        rule.onNodeWithTag(ComposerTags.SEND).performClick()
+        rule.waitUntil(30_000) { rule.onAllNodes(hasText("say hi in three words", substring = true)).fetchSemanticsNodes().isNotEmpty() && !has("bubble.sending") }
+        Espresso.closeSoftKeyboard()
+        tag("chat.header").performClick()
+        await("room.sheet")
+        Thread.sleep(500)
+        saveShot("42-room-sheet")
+        back()
+        rule.waitUntil(10_000) { !has("room.sheet") }
+        back()
+        await("home")
+        rule.waitUntil(15_000) { has("room.Crew") }
+        Thread.sleep(400)
+        saveShot("43-home-room")
+    }
+
     private fun walk() {
         val model = ViewModelProvider(rule.activity)[AppModel::class.java]
         if (has("pair.landing")) saveShot("00-pair")
@@ -330,8 +396,7 @@ class JourneyTest {
         await("home.bot.menu")
         Thread.sleep(500)
         saveShot("36-bot-menu-glass")
-        back()
-        rule.waitUntil(10_000) { !has("home.bot.menu") }
+        rooms(model)
 
         tag("home.settings").performClick()
         await("settings")

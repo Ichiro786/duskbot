@@ -1,5 +1,9 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.avatar.BotAvatar
+import bot.dusk.nativeapp.protocol.mentioned
+import bot.dusk.nativeapp.protocol.Bot
+import androidx.compose.foundation.layout.PaddingValues
 import bot.dusk.nativeapp.ui.theme.Cookie9
 import bot.dusk.nativeapp.ui.theme.Cookie4
 import bot.dusk.nativeapp.ui.theme.LocalDusk
@@ -132,6 +136,24 @@ class ComposerState {
         val glue = if (current.isEmpty() || current.endsWith(" ") || current.endsWith("\n")) "" else " "
         val next = current + glue + addition
         text = TextFieldValue(next, TextRange(next.length))
+    }
+
+    /** What follows an @ the cursor is in, while a name is being typed; null when it isn't. */
+    fun mentionQuery(): String? {
+        val before = text.text.substring(0, text.selection.end.coerceIn(0, text.text.length))
+        val at = before.lastIndexOf('@')
+        if (at < 0 || (at > 0 && !before[at - 1].isWhitespace())) return null
+        val query = before.substring(at + 1)
+        return query.takeIf { it.length <= 30 && '\n' !in it && query.count { c -> c == ' ' } <= 2 }
+    }
+
+    /** Puts [name] in place of the @ being typed, with a space after it. */
+    fun completeMention(name: String) {
+        val end = text.selection.end.coerceIn(0, text.text.length)
+        val at = text.text.substring(0, end).lastIndexOf('@')
+        if (at < 0) return
+        val next = text.text.substring(0, at) + "@" + name + " " + text.text.substring(end)
+        text = TextFieldValue(next, TextRange(at + name.length + 2))
     }
 
     fun startEdit(message: Message) {
@@ -374,6 +396,7 @@ fun Composer(
     placeholder: String,
     onSent: () -> Unit,
     modifier: Modifier = Modifier,
+    members: List<Bot> = emptyList(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -420,34 +443,63 @@ fun Composer(
     }
     val canDictate = remember { voiceIntent.resolveActivity(context.packageManager) != null }
 
-    ComposerBar(
-        state = state,
-        working = working,
-        enabled = online,
-        placeholder = placeholder,
-        focus = focus,
-        modifier = modifier,
-        onSend = {
-            val editing = state.editing
-            if (editing != null && botId != null) {
-                val text = state.text.text.trim()
-                val kept = splitAttachments(editing.text)
-                val full = composeMessage(text, kept.images, kept.files)
-                workspace.act { it.edit(botId, threadId, editing.id, full) }
-            } else {
-                workspace.send(botId, roomId, threadId, state.outgoing(), state.replyTo?.id)
+    val query = if (roomId != null) state.mentionQuery() else null
+    val matches = query?.let { q -> members.filter { it.name.startsWith(q, ignoreCase = true) || it.name.contains(" $q", ignoreCase = true) } }.orEmpty()
+    Column(modifier) {
+        AnimatedVisibility(matches.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            MentionChips(matches) { state.completeMention(it.name); focus.requestFocus() }
+        }
+        ComposerBar(
+            state = state,
+            working = working,
+            enabled = online,
+            placeholder = placeholder,
+            focus = focus,
+            onSend = {
+                val editing = state.editing
+                if (editing != null && botId != null) {
+                    val text = state.text.text.trim()
+                    val kept = splitAttachments(editing.text)
+                    val full = composeMessage(text, kept.images, kept.files)
+                    workspace.act { it.edit(botId, threadId, editing.id, full) }
+                } else {
+                    val outgoing = state.outgoing()
+                    workspace.send(botId, roomId, threadId, outgoing, state.replyTo?.id, mentions = if (roomId != null) mentioned(outgoing, members) else emptyList())
+                }
+                state.clear()
+                scope.launch { settings.saveDraft(threadId, "") }
+                onSent()
+            },
+            onStop = { workspace.act { it.interrupt(botId, roomId, threadId) } },
+            onPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onCamera = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
+                else cameraPermission.launch(Manifest.permission.CAMERA)
+            },
+            onFiles = { runCatching { documents.launch(arrayOf("*/*")) } },
+            onVoice = if (canDictate) ({ voice.launch(voiceIntent) }) else null,
+        )
+    }
+}
+
+@Composable
+private fun MentionChips(bots: List<Bot>, onPick: (Bot) -> Unit) {
+    val haptic = rememberHaptic()
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("mention.list"),
+    ) {
+        items(bots, key = { it.id }) { bot ->
+            Row(
+                Modifier.clip(CircleShape).glass(CircleShape).clickable(role = Role.Button) { haptic(Haptic.TAP); onPick(bot) }
+                    .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp).testTag("mention.${bot.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BotAvatar(bot.name, bot.body, bot.color, 30.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("@${bot.name}", style = MaterialTheme.typography.labelLarge)
             }
-            state.clear()
-            scope.launch { settings.saveDraft(threadId, "") }
-            onSent()
-        },
-        onStop = { workspace.act { it.interrupt(botId, roomId, threadId) } },
-        onPhotos = { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-        onCamera = {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) takePhoto()
-            else cameraPermission.launch(Manifest.permission.CAMERA)
-        },
-        onFiles = { runCatching { documents.launch(arrayOf("*/*")) } },
-        onVoice = if (canDictate) ({ voice.launch(voiceIntent) }) else null,
-    )
+        }
+    }
 }

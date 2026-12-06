@@ -1,5 +1,11 @@
 package bot.dusk.nativeapp.ui.home
 
+import bot.dusk.nativeapp.ui.rooms.NewRoomSheet
+import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.rounded.MarkChatUnread
 import androidx.compose.material.icons.rounded.MarkChatRead
 import androidx.compose.material.icons.rounded.PushPin
@@ -121,12 +127,15 @@ fun HomeScreen(
     val preset = LocalDusk.current.home
     val haze = LocalHaze.current
     val pinned = state.bots.filter { it.pinned && !it.hidden }
+    val home = remember(ws) { HomeControl() }
+    BackHandler(enabled = home.selecting || home.reordering) { home.clear(); home.reordering = false }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
     val placeList = places?.places?.map { it.place.id to it.place.label }.orEmpty()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
     val tonal = preset == Preset.Tonal
     val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
 
+    CompositionLocalProvider(LocalHome provides home) {
     Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
         LazyColumn(
             Modifier.fillMaxSize().let { if (haze != null) it.hazeSource(haze) else it },
@@ -166,14 +175,26 @@ fun HomeScreen(
             } else {
                 val toggle = { name: String -> collapsed = if (name in collapsed) collapsed - name else collapsed + name }
                 val enter = { room: Room -> openRoom(room.id) }
+                val tiles = if (home.reordering && pinned.size > 1) {
+                    item(key = "reorder") { PinnedReorder(pinned, ws::reorder) { home.reordering = false } }
+                    emptyList<Bot>()
+                } else pinned
                 when (preset) {
-                    Preset.Tonal -> tonalHome(state, pinned, collapsed.toSet(), toggle, open, enter)
-                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, pinned, collapsed.toSet(), toggle, open, enter)
-                    Preset.Ink -> flatHome(FlatStyle.Ink, state, pinned, collapsed.toSet(), toggle, open, enter)
+                    Preset.Tonal -> tonalHome(state, tiles, collapsed.toSet(), toggle, open, enter)
+                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, collapsed.toSet(), toggle, open, enter)
+                    Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, collapsed.toSet(), toggle, open, enter)
                 }
             }
         }
-        SearchBar(if (preset == Preset.Ink) "Search" else "Search chats and messages", openSearch, Modifier.align(Alignment.BottomCenter))
+        if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
+        else SearchBar(if (preset == Preset.Ink) "Search" else "Search chats and messages", openSearch, Modifier.align(Alignment.BottomCenter))
+    }
+    home.newRoom?.let { chosen ->
+        NewRoomSheet(ws, state.bots.filter { !it.hidden }, chosen, onDismiss = { home.newRoom = null }) { room ->
+            home.newRoom = null
+            openRoom(room.id)
+        }
+    }
     }
 }
 
@@ -190,8 +211,10 @@ fun PlaceMenu(expanded: Boolean, places: List<Pair<String, String>>, active: Str
 fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
     val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
     val ws = workspace ?: return
+    val home = LocalHome.current
     GlassDropdown(expanded, onDismiss, tag = "home.bot.menu") {
-        listOf(
+        val pinnedCount = ws.state.value.bots.count { it.pinned && !it.hidden }
+        listOfNotNull(
             MenuAction(if (bot.pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.bot.pin") {
                 ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
             },
@@ -199,6 +222,10 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
                 if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
                 else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
             },
+            if (bot.pinned && pinnedCount > 1) MenuAction("Reorder pinned", Icons.Rounded.SwapVert, "home.bot.reorder") { home.reordering = true } else null,
+            if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(bot.id) } else null,
+            MenuDivider,
+            MenuAction("New room with ${bot.name}", Icons.Rounded.GroupAdd, "home.bot.room") { home.newRoom = setOf(bot.id) },
         )
     }
 }

@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.ui.home
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
@@ -294,16 +296,28 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
-    Box(modifier.pressScale(press, 0.98f)) {
+    val home = LocalHome.current
+    val picked = entry.key in home.selected
+    Box(modifier.pressScale(press, 0.98f).let { if (picked) it.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)) else it }) {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
                     interactionSource = press,
                     indication = LocalIndication.current,
                     role = Role.Button,
-                    onClick = { haptic(Haptic.TAP); when (entry) { is ChatEntry.OfBot -> open(entry.bot); is ChatEntry.OfRoom -> openRoom(entry.room) } },
-                    onLongClick = if (entry is ChatEntry.OfBot) ({ haptic(Haptic.LONG); menu = true }) else null,
+                    onClick = {
+                        haptic(Haptic.TAP)
+                        if (home.selecting) home.toggle(entry.key)
+                        else when (entry) { is ChatEntry.OfBot -> open(entry.bot); is ChatEntry.OfRoom -> openRoom(entry.room) }
+                    },
+                    onLongClick = {
+                        haptic(Haptic.LONG)
+                        val pick = home.selecting || entry is ChatEntry.OfRoom
+                        if (pick) home.toggle(entry.key)
+                        menu = !pick
+                    },
                 )
+                .semantics { if (home.selecting) selected = picked }
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .testTag(when (entry) { is ChatEntry.OfBot -> "row.${entry.bot.name}"; is ChatEntry.OfRoom -> "room.${entry.room.name}" }),
             verticalAlignment = Alignment.CenterVertically,
@@ -312,6 +326,7 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
                 is ChatEntry.OfBot -> BotLine(entry.bot, state, style)
                 is ChatEntry.OfRoom -> RoomLine(entry.room, state, style)
             }
+            if (home.selecting) SelectMark(picked)
         }
         if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu) { menu = false }
     }

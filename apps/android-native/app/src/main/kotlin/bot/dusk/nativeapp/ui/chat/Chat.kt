@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.rooms.RoomSheet
 import bot.dusk.nativeapp.ui.common.DialogField
 import bot.dusk.nativeapp.ui.common.DialogAction
 import bot.dusk.nativeapp.ui.common.GlassDialog
@@ -245,6 +246,8 @@ private fun Conversation(
     val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
     var viewing by remember { mutableStateOf<String?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
+    var roomOpen by remember { mutableStateOf(false) }
+    val memberBots = remember(state.bots, members) { members.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
     var computerOpen by remember { mutableStateOf(false) }
     val cloudHome by produceState(false, ws.client) { value = runCatching { ws.client?.cloudHome() == true }.getOrDefault(false) }
     val openComputer: (() -> Unit)? = bot?.takeIf { it.hasBrowser || it.computer != "off" }?.let { b ->
@@ -357,7 +360,10 @@ private fun Conversation(
         }
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-            ChatBar(LocalDusk.current.chat, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer)
+            ChatBar(
+                LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
+                openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer,
+            )
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 PinnedBar(
@@ -381,6 +387,7 @@ private fun Conversation(
                 working = working, online = state.link.takesMessages,
                 placeholder = bot?.let { "Message ${it.name}" } ?: "Message ${roomName ?: "the room"}",
                 onSent = { scope.launch { list.animateScrollToItem(0) } },
+                members = memberBots,
             )
         }
 
@@ -444,6 +451,8 @@ private fun Conversation(
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
         if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId) })
         if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+        val room = if (bot == null) state.rooms.firstOrNull { it.threadId == threadId } else null
+        if (roomOpen && room != null) RoomSheet(ws, room, memberBots, canEdit = ws.saved.place.admin, onDismiss = { roomOpen = false })
     }
 
     deleting?.let { message ->

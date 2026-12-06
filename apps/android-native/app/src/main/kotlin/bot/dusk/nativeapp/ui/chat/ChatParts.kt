@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.avatar.RoomAvatar
 import bot.dusk.nativeapp.ui.common.MenuAction
 import bot.dusk.nativeapp.ui.common.GlassDropdown
 import bot.dusk.nativeapp.data.Preset
@@ -198,7 +199,7 @@ fun ChatBar(
     state: WorkspaceState,
     bot: Bot?,
     roomName: String?,
-    memberCount: Int,
+    members: List<Bot>,
     onBack: () -> Unit,
     openProfile: () -> Unit,
     openTasks: () -> Unit,
@@ -220,8 +221,8 @@ fun ChatBar(
         if (bot != null) Box(
             Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
         ) { RoundFace(bot, state) }
-        else Box(Modifier.size(44.dp).background(scheme.secondaryContainer, CircleShape).testTag("chat.header"), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Forum, null, Modifier.size(22.dp), tint = scheme.onSecondaryContainer)
+        else Box(Modifier.clip(RoundedCornerShape(15.dp)).clickable(role = Role.Button, onClickLabel = "Room settings", onClick = openProfile).testTag("chat.header")) {
+            RoomAvatar(members, 44.dp)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -238,7 +239,10 @@ fun ChatBar(
                     color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-            } else Text("$memberCount bots", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            } else Text(
+                if (members.size == 1) "1 bot" else "${members.size} bots", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                modifier = Modifier.clickable(role = Role.Button, onClickLabel = "Room settings", onClick = openProfile),
+            )
         }
         if (bot != null && openComputer != null) Box(contentAlignment = Alignment.Center) {
             val live = bot.busy

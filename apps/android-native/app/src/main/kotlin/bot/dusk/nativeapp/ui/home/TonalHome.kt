@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.ui.home
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import bot.dusk.nativeapp.ui.avatar.RoomAvatar
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -93,8 +95,9 @@ sealed interface ChatEntry {
 
 fun Bot.unreadChats(): Int = tasks.count { it.unread && !it.hidden && !it.archived }.coerceAtLeast(if (unread) 1 else 0)
 
+/** The chats under the pinned bots: each other bot once, in the fleet's saved order, then the rooms, newest first. */
 fun chatEntries(state: WorkspaceState): List<ChatEntry> =
-    (state.bots.filter { !it.hidden }.map { ChatEntry.OfBot(it) } + state.rooms.map { ChatEntry.OfRoom(it) }).sortedByDescending { it.at }
+    state.bots.filter { !it.hidden && !it.pinned }.map { ChatEntry.OfBot(it) } + state.rooms.map { ChatEntry.OfRoom(it) }.sortedByDescending { it.at }
 
 @Composable
 fun TonalHeader(
@@ -226,11 +229,16 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Segment(top: Boolean, bottom: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun Segment(top: Boolean, bottom: Boolean, modifier: Modifier = Modifier, picked: Boolean = false, content: @Composable () -> Unit) {
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(topStart = if (top) 26.dp else 6.dp, topEnd = if (top) 26.dp else 6.dp, bottomStart = if (bottom) 26.dp else 6.dp, bottomEnd = if (bottom) 26.dp else 6.dp)
-    Box(modifier.fillMaxWidth().clip(shape).background(if (dusk.dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest)) { content() }
+    val ground = when {
+        picked -> scheme.secondaryContainer
+        dusk.dark -> scheme.surfaceContainerHigh
+        else -> scheme.surfaceContainerLowest
+    }
+    Box(modifier.fillMaxWidth().clip(shape).background(ground)) { content() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -247,16 +255,28 @@ private fun EntryRow(
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
     val press = remember { MutableInteractionSource() }
-    Segment(top, bottom, Modifier.pressScale(press, 0.97f)) {
+    val home = LocalHome.current
+    val picked = entry.key in home.selected
+    Segment(top, bottom, Modifier.pressScale(press, 0.97f), picked) {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
                     interactionSource = press,
                     indication = LocalIndication.current,
                     role = Role.Button,
-                    onClick = { haptic(Haptic.TAP); when (entry) { is ChatEntry.OfBot -> open(entry.bot); is ChatEntry.OfRoom -> openRoom(entry.room) } },
-                    onLongClick = if (entry is ChatEntry.OfBot) ({ haptic(Haptic.LONG); menu = true }) else null,
+                    onClick = {
+                        haptic(Haptic.TAP)
+                        if (home.selecting) home.toggle(entry.key)
+                        else when (entry) { is ChatEntry.OfBot -> open(entry.bot); is ChatEntry.OfRoom -> openRoom(entry.room) }
+                    },
+                    onLongClick = {
+                        haptic(Haptic.LONG)
+                        val pick = home.selecting || entry is ChatEntry.OfRoom
+                        if (pick) home.toggle(entry.key)
+                        menu = !pick
+                    },
                 )
+                .semantics { if (home.selecting) selected = picked }
                 .padding(start = if (indent) 24.dp else 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)
                 .testTag(when (entry) { is ChatEntry.OfBot -> "row.${entry.bot.name}"; is ChatEntry.OfRoom -> "room.${entry.room.name}" }),
             verticalAlignment = Alignment.CenterVertically,
@@ -265,6 +285,7 @@ private fun EntryRow(
                 is ChatEntry.OfBot -> BotRowBody(entry.bot, state)
                 is ChatEntry.OfRoom -> RoomRowBody(entry.room, state)
             }
+            if (home.selecting) SelectMark(picked)
         }
         if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu) { menu = false }
     }
