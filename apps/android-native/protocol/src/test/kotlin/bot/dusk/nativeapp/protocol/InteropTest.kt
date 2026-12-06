@@ -118,6 +118,7 @@ class InteropTest {
         var viewer = ""
         var titles = listOf<String>()
         var frame: ByteArray? = null
+        val addresses = mutableListOf<String>()
         val heard = mutableListOf<String>()
         val began = System.currentTimeMillis()
         val seen = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
@@ -128,13 +129,17 @@ class InteropTest {
                     is LiveEvent.Ready -> viewer = event.viewerId
                     is LiveEvent.Tabs -> {
                         titles = event.tabs.filter { it.active }.map { it.title }
+                        addresses += event.tabs.filter { it.active }.map { it.url }
                         heard += "${System.currentTimeMillis() - began}ms tabs ${event.tabs.map { "${it.title} @ ${it.url.take(48)}${if (it.active) " *" else ""}" }}"
                     }
                     is LiveEvent.Frame -> {
                         frame = event.jpeg
                         if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
                     }
-                    is LiveEvent.Url -> heard += "${System.currentTimeMillis() - began}ms url ${event.url.take(64)}"
+                    is LiveEvent.Url -> {
+                        addresses += event.url
+                        heard += "${System.currentTimeMillis() - began}ms url ${event.url.take(64)}"
+                    }
                     is LiveEvent.Failed -> error("$what: the browser failed: ${event.message}")
                     else -> Unit
                 }
@@ -151,29 +156,16 @@ class InteropTest {
         BrowserInput.text("duskinterop").forEach { client.browserAction(botId, viewer, it) }
         kotlinx.coroutines.withTimeoutOrNull(2_000) { watch("typing") { false } }
         keep("after-typing")
-        val typed = assertNotNull(frame, "a frame of the typed page")
+        assertNotNull(frame, "a frame of the typed page")
         BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
         try {
-            until("Return searched for what was typed") { frame?.let { changed(typed, it) > 0.05 } == true }
+            until("Return searched for what was typed") { addresses.any { "duskinterop" in it } }
         } finally {
             keep("after-return")
         }
         client.browserAction(botId, viewer, BrowserInput.simple("release"))
         stream.cancel()
         client.transport.close()
-    }
-
-    /** The share of pixels that differ between two JPEG frames of the same size; 1 when their sizes differ. */
-    private fun changed(a: ByteArray, b: ByteArray): Double {
-        val x = javax.imageio.ImageIO.read(a.inputStream()); val y = javax.imageio.ImageIO.read(b.inputStream())
-        if (x.width != y.width || x.height != y.height) return 1.0
-        var differ = 0
-        for (j in 0 until x.height step 4) for (i in 0 until x.width step 4) {
-            val p = x.getRGB(i, j); val q = y.getRGB(i, j)
-            val d = Math.abs((p shr 16 and 255) - (q shr 16 and 255)) + Math.abs((p shr 8 and 255) - (q shr 8 and 255)) + Math.abs((p and 255) - (q and 255))
-            if (d > 48) differ++
-        }
-        return differ.toDouble() / ((x.width / 4) * (x.height / 4))
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {

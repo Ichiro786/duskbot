@@ -106,6 +106,8 @@ class JourneyTest {
     private fun seen(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     private fun text(tag: String): String = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
         ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }.orEmpty()
+    private fun typedText(tag: String): String = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
     private fun waitText(tag: String, what: String, timeout: Long = 45_000, ok: (String) -> Boolean) {
         try { rule.waitUntil(timeout) { ok(text(tag)) } } catch (e: Throwable) { throw AssertionError("$what; $tag reads \"${text(tag)}\"", e) }
     }
@@ -171,7 +173,7 @@ class JourneyTest {
             rule.waitUntil(45_000) {
                 said += screenTexts() - shown
                 shift = changed(typed, page())
-                shift > 0.05
+                shift > 0.03
             }
         } catch (e: Throwable) {
             throw AssertionError("Return searched for what was typed (${"%.3f".format(shift)} of the page changed); the view said ${said.ifEmpty { setOf("nothing") }}", e)
@@ -183,6 +185,8 @@ class JourneyTest {
         val results = page()
         tag("browser.addressbar").performClick()
         rule.waitUntil(10_000) { seen("browser.address") }
+        val searched = typedText("browser.address")
+        assertTrue("Return searched for what was typed; the address reads \"$searched\"", "pixel" in searched)
         tag("browser.address").performTextReplacement("example.com")
         tag("browser.address").performImeAction()
         waitText("browser.status", "the address bar opened example.com") { it.endsWith("example.com") }
