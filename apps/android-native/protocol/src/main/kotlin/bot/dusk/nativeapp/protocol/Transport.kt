@@ -29,7 +29,15 @@ class Reply(val status: Int, headers: Map<String, String>, val body: InputStream
     override fun close() = runCatching { body.close() }.let { }
 }
 
-class HttpError(val status: Int, val answer: JsonElement?) : IOException("http $status")
+/** A refusal, with the Cloud edge's [Power] word when the edge answered in the home's place. */
+class HttpError(val status: Int, val answer: JsonElement?, val power: Power? = null) : IOException("http $status")
+
+/** The refusal a non-2xx [Reply] stands for; reads its body. */
+fun Reply.refusal(): HttpError {
+    val text = runCatching { text() }.getOrDefault("")
+    val answer = runCatching { WireJson.parseToJsonElement(text) }.getOrNull()
+    return HttpError(status, answer, Power.of(status, headers, text))
+}
 
 interface Transport : Closeable {
     val kind: String

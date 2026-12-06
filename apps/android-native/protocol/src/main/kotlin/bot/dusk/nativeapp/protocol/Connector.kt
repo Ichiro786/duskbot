@@ -37,6 +37,7 @@ class Connector(private val place: Place, private val token: String, private val
     /** Throws [HttpError] 401 when the workspace no longer knows this phone, so the caller can say so instead of retrying. */
     suspend fun connect(extra: List<Route> = emptyList(), messages: Int = 40): Connected {
         var last: Throwable? = null
+        var powered: HttpError? = null
         val routes = candidates(extra)
         for (route in routes) {
             val transport = transport(route)
@@ -51,12 +52,13 @@ class Connector(private val place: Place, private val token: String, private val
             } catch (e: HttpError) {
                 transport.close()
                 if (e.status == 401) throw e
+                if (e.power != null) powered = e
                 last = e
             } catch (e: Exception) {
                 transport.close()
                 last = e
             }
         }
-        throw last ?: java.io.IOException("no route")
+        throw powered ?: last ?: java.io.IOException("no route")
     }
 }

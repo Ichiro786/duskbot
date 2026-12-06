@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +50,7 @@ import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -56,6 +58,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import bot.dusk.nativeapp.data.Link
+import bot.dusk.nativeapp.protocol.WakeStage
 import bot.dusk.nativeapp.ui.theme.LocalDusk
 import bot.dusk.nativeapp.ui.theme.glass
 import kotlinx.coroutines.delay
@@ -110,21 +113,46 @@ fun GlassTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modif
     }
 }
 
+/** The dot beside a place's name: green when live, quiet while asleep or on the way, red when something is wrong. */
 @Composable
-fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun Link.dot(): Color {
+    val scheme = MaterialTheme.colorScheme
+    return when (this) {
+        is Link.Online -> Color(0xFF1E9E5A)
+        Link.Connecting, is Link.Waking, Link.Syncing -> scheme.tertiary
+        Link.Asleep, is Link.Limited -> scheme.outline
+        is Link.Offline, Link.Removed, Link.Gone -> scheme.error
+    }
+}
+
+/** What the place is doing in a few words, or null when it is live. */
+fun Link.words(place: String): String? = when (this) {
+    is Link.Online -> null
+    Link.Connecting -> "Reconnecting…"
+    is Link.Waking -> if (stage == WakeStage.Waking) "Waking workspace…" else "Starting services…"
+    Link.Syncing -> "Synchronizing…"
+    Link.Asleep -> "$place is asleep"
+    is Link.Limited -> "$place was woken too often"
+    is Link.Offline -> reason
+    Link.Removed -> "This phone was removed from $place"
+    Link.Gone -> "$place was deleted"
+}
+
+@Composable
+fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, onWake: () -> Unit, modifier: Modifier = Modifier) {
     val online = link is Link.Online
-    val removed = link is Link.Removed
+    val quick = link is Link.Connecting || link is Link.Syncing
     var settled by remember { mutableStateOf(false) }
-    LaunchedEffect(online, removed) {
+    LaunchedEffect(online, quick) {
         settled = false
-        if (!online && !removed) delay(2_500)
+        if (quick) delay(2_500)
         settled = true
     }
     AnimatedVisibility(!online && settled, modifier, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(link) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
         val scheme = MaterialTheme.colorScheme
-        val trouble = link !is Link.Connecting
+        val trouble = link is Link.Offline || link is Link.Removed || link is Link.Gone
         val ground = if (trouble) scheme.errorContainer else scheme.secondaryContainer
         val ink = if (trouble) scheme.onErrorContainer else scheme.onSecondaryContainer
         Row(
@@ -137,30 +165,34 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, modifier: M
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (link) {
-                is Link.Removed -> Icon(Icons.Rounded.LinkOff, null, tint = ink)
+                Link.Removed, Link.Gone -> Icon(Icons.Rounded.LinkOff, null, tint = ink)
+                Link.Asleep, is Link.Limited -> Icon(Icons.Rounded.Bedtime, null, tint = ink)
                 else -> CircularProgressIndicator(Modifier.size(24.dp), color = ink, trackColor = ink.copy(alpha = 0.2f), strokeWidth = 3.dp)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                val title = when (link) {
-                    is Link.Connecting -> "Reconnecting to $place"
-                    is Link.Removed -> "This phone was removed from $place"
-                    is Link.Offline -> link.reason
-                    else -> ""
+                Text(link.words(place).orEmpty(), style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2, modifier = Modifier.testTag("connection.title"))
+                val detail = when (link) {
+                    is Link.Offline -> ((link.retryAt - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "Still linked. Trying again in ${duration(s)}" else "Still linked. Trying again" }
+                    Link.Removed -> "Pair again from the computer to keep using it"
+                    Link.Gone -> "Forget it in Settings, or pair a new one"
+                    Link.Asleep -> "Wakes when you message. Your chats are here meanwhile"
+                    is Link.Limited -> ((link.until - now) / 1000).coerceAtLeast(0).let { s -> if (s > 0) "It can wake again in ${duration(s)}" else "It can wake again now" }
+                    is Link.Waking, Link.Syncing, Link.Connecting -> "Messages you send now go when it's ready"
+                    is Link.Online -> null
                 }
-                Text(title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2)
-                if (link is Link.Offline) {
-                    val seconds = ((link.retryAt - now) / 1000).coerceAtLeast(0)
-                    Text(
-                        if (seconds > 0) "Still linked. Trying again in ${duration(seconds)}" else "Still linked. Trying again",
-                        style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.85f),
-                    )
-                }
-                if (link is Link.Removed) Text("Pair again from the computer to keep using it", style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.85f))
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.85f))
             }
-            if (link is Link.Offline) {
-                Spacer(Modifier.width(8.dp))
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)) { Text("Try now") }
+            when (link) {
+                is Link.Offline -> {
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)) { Text("Try now") }
+                }
+                Link.Asleep -> {
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = onWake, modifier = Modifier.testTag("connection.wake")) { Text("Wake now") }
+                }
+                else -> Unit
             }
         }
     }

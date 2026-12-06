@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.ConnectivityManager
 import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import android.os.Build
@@ -12,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import bot.dusk.nativeapp.data.Appearance
 import bot.dusk.nativeapp.data.SavedPlace
+import bot.dusk.nativeapp.data.SealedPlaceStore
 import bot.dusk.nativeapp.data.Settings
 import bot.dusk.nativeapp.data.Vault
 import bot.dusk.nativeapp.data.VaultContents
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -85,8 +88,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             if (current == network) current = null
         }
     }
+    @Volatile private var inFront = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
     private val foreground = object : DefaultLifecycleObserver {
-        override fun onStart(owner: LifecycleOwner) { _workspace.value?.nudge(networkChanged = false) }
+        override fun onStart(owner: LifecycleOwner) {
+            inFront = true
+            _workspace.value?.nudge(networkChanged = false)
+        }
+
+        override fun onStop(owner: LifecycleOwner) { inFront = false }
+    }
+
+    private val _wakeOnOpen = MutableStateFlow(true)
+    /** Whether opening dusk bot wakes the current place when it's a sleeping Cloud. */
+    val wakeOnOpen: StateFlow<Boolean> = _wakeOnOpen
+    private var wakeSetting: Job? = null
+
+    fun setWakeOnOpen(on: Boolean) {
+        val id = _workspace.value?.saved?.place?.id ?: return
+        viewModelScope.launch { settings.setWakeOnOpen(id, on) }
     }
 
     init {
@@ -102,11 +121,24 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private fun activate(saved: SavedPlace) {
         _workspace.value?.stop()
-        val workspace = Workspace(viewModelScope, saved) { updated ->
+        wakeSetting?.cancel()
+        val id = saved.place.id
+        val workspace = Workspace(
+            viewModelScope,
+            saved,
+            store = SealedPlaceStore(getApplication(), id),
+            wakeOnOpen = { _wakeOnOpen.value },
+            foreground = { inFront },
+        ) { updated ->
             _vault.value = vault.update { v -> v.copy(places = v.places.map { if (it.place.id == updated.place.id) updated else it }) }
         }
         _workspace.value = workspace
-        workspace.start()
+        wakeSetting = viewModelScope.launch {
+            val setting = settings.wakeOnOpen(id)
+            _wakeOnOpen.value = setting.first()
+            workspace.start()
+            setting.collect { _wakeOnOpen.value = it }
+        }
         viewModelScope.launch { _vault.value = vault.update { it.copy(active = saved.place.id) } }
     }
 
@@ -199,6 +231,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
                 current.stop()
                 _workspace.value = null
             }
+            runCatching { SealedPlaceStore(getApplication(), placeId).clear() }
+            runCatching { settings.forgetPlace(placeId) }
             val next = vault.update { v -> v.copy(places = v.places.filterNot { it.place.id == placeId }, active = if (v.active == placeId) null else v.active) }
             _vault.value = next
             if (_workspace.value == null) next.places.firstOrNull()?.let(::activate)

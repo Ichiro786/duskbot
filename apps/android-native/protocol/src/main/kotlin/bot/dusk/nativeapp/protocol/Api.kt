@@ -87,21 +87,22 @@ class WorkspaceClient(val transport: Transport) {
     suspend fun request(method: String, path: String, body: JsonElement? = null, timeoutMs: Long = 20_000): JsonElement? = withContext(Dispatchers.IO) {
         val headers = if (body != null) mapOf("Content-Type" to "application/json") else emptyMap()
         transport.call(method, path, headers, body?.toString()?.toByteArray(), timeoutMs = timeoutMs).use { reply ->
-            val answer = reply.json()
-            if (!reply.ok) throw HttpError(reply.status, answer)
-            answer
+            if (!reply.ok) throw reply.refusal()
+            reply.json()
         }
     }
 
     private suspend fun obj(method: String, path: String, body: JsonElement? = null): JsonObject =
         request(method, path, body) as? JsonObject ?: JsonObject(emptyMap())
 
-    suspend fun snapshot(messages: Int = 40): Snapshot {
-        val o = obj("GET", "/api/bots?messages=$messages")
-        val bots = o.arr("bots")?.mapNotNull { (it as? JsonObject)?.let { b -> Bot.from(b) } }.orEmpty()
-        val rooms = o.arr("groups")?.mapNotNull { (it as? JsonObject)?.let { g -> Room.from(g) } }.orEmpty()
-        val sections = o.arr("sections")?.mapNotNull { s -> (s as? JsonPrimitive)?.contentOrNull ?: (s as? JsonObject)?.str("name") }.orEmpty()
-        return Snapshot(bots, rooms, sections, o.str("cursor"))
+    suspend fun snapshot(messages: Int = 40): Snapshot = Snapshot.from(obj("GET", "/api/bots?messages=$messages"))
+
+    /**
+     * Someone is using the home now: through a Cloud's edge this credentialed POST is what
+     * starts a sleeping machine, held until the home answers; anywhere else it changes nothing.
+     */
+    suspend fun wake(intent: String = "click") {
+        request("POST", "/api/cloud/wake", buildJsonObject { put("intent", intent) }, timeoutMs = CloudWake.HOLD_MS)
     }
 
     /** `/api/events` until the stream ends or the caller cancels; the last `id:` resumes the next one. */
@@ -110,7 +111,7 @@ class WorkspaceClient(val transport: Transport) {
         val reply = transport.call("GET", path, mapOf("Accept" to "text/event-stream"), stream = true)
         val unblock = currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { reply.close() }
         try {
-            if (!reply.ok) throw HttpError(reply.status, null)
+            if (!reply.ok) throw reply.refusal()
             val lines = reply.body.bufferedReader().lineSequence()
             for (event in Sse.events(lines)) {
                 if (!currentCoroutineContext().isActive) break

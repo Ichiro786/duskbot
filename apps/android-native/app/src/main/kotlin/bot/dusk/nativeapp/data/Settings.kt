@@ -51,6 +51,7 @@ private object K {
     val reducedMotion = booleanPreferencesKey("appearance.reducedMotion")
     val notifyAsked = booleanPreferencesKey("notifications.asked")
     fun draft(thread: String) = stringPreferencesKey("draft.$thread")
+    fun wakeOnOpen(placeId: String) = booleanPreferencesKey("wake.open.$placeId")
 }
 
 internal fun readAppearance(p: Preferences): Appearance {
@@ -86,6 +87,11 @@ class Settings(private val context: Context) {
 
     suspend fun notificationsAsked(): Boolean = context.store.data.first()[K.notifyAsked] == true
     suspend fun markNotificationsAsked() = context.store.edit { it[K.notifyAsked] = true }
+
+    /** Whether opening dusk bot wakes this place when it's a sleeping Cloud; a message always wakes it. */
+    fun wakeOnOpen(placeId: String): Flow<Boolean> = context.store.data.map { it[K.wakeOnOpen(placeId)] ?: true }
+    suspend fun setWakeOnOpen(placeId: String, on: Boolean) = context.store.edit { it[K.wakeOnOpen(placeId)] = on }
+    suspend fun forgetPlace(placeId: String) = context.store.edit { it.remove(K.wakeOnOpen(placeId)) }
 
     suspend fun draft(thread: String): String = context.store.data.first()[K.draft(thread)].orEmpty()
     suspend fun saveDraft(thread: String, text: String) = context.store.edit {

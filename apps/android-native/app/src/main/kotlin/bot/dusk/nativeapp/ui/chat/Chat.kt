@@ -108,6 +108,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.dusk.nativeapp.AppModel
 import bot.dusk.nativeapp.data.Link
+import bot.dusk.nativeapp.data.takesMessages
 import bot.dusk.nativeapp.data.Workspace
 import bot.dusk.nativeapp.data.WorkspaceState
 import bot.dusk.nativeapp.protocol.Bot
@@ -356,7 +357,7 @@ private fun Conversation(
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
             ChatBar(LocalDusk.current.chat, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer)
-            ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
+            ConnectionBanner(state.link, ws.saved.place.label, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 PinnedBar(
                     pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",
@@ -376,7 +377,7 @@ private fun Conversation(
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
             Composer(
                 composer, ws, model.settings, bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId,
-                working = working, online = online,
+                working = working, online = state.link.takesMessages,
                 placeholder = bot?.let { "Message ${it.name}" } ?: "Message ${roomName ?: "the room"}",
                 onSent = { scope.launch { list.animateScrollToItem(0) } },
             )

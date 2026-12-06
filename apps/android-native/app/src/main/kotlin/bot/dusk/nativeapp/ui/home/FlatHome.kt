@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import bot.dusk.nativeapp.data.Link
+import bot.dusk.nativeapp.ui.common.dot
 import bot.dusk.nativeapp.data.WorkspaceState
 import bot.dusk.nativeapp.protocol.Bot
 import bot.dusk.nativeapp.protocol.Room
@@ -108,11 +109,7 @@ fun FlatHeader(
                             .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp).widthIn(max = 180.dp).testTag("home.place"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val dot = when (link) {
-                            is Link.Online -> Color(0xFF1E9E5A)
-                            Link.Connecting -> scheme.tertiary
-                            is Link.Offline, Link.Removed -> scheme.error
-                        }
+                        val dot = link.dot()
                         Box(Modifier.size(8.dp).background(dot, CircleShape))
                         Spacer(Modifier.width(8.dp))
                         Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))

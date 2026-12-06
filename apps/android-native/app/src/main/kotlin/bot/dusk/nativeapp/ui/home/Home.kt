@@ -138,7 +138,7 @@ fun HomeScreen(
                     ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot,
                 )
             }
-            item { ConnectionBanner(state.link, ws.saved.place.label, ws::retry) }
+            item { ConnectionBanner(state.link, ws.saved.place.label, ws::retry, ws::wake) }
             if (shared != null) item {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()

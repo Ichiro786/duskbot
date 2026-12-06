@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.longOrNull
@@ -226,7 +227,24 @@ data class Skill(val name: String, val description: String, val enabled: Boolean
 /** The bot's standing instructions, its soul (GET /api/bots/:id/soul). */
 data class Soul(val text: String, val limit: Long?)
 
-data class Snapshot(val bots: List<Bot>, val rooms: List<Room>, val sections: List<String>, val cursor: String?)
+data class Snapshot(val bots: List<Bot>, val rooms: List<Room>, val sections: List<String>, val cursor: String?) {
+    /** As `GET /api/bots` answers, each conversation cut to its last [messages], for keeping on the phone. */
+    fun toJson(messages: Int = 60): JsonObject = buildJsonObject {
+        fun withMessages(raw: JsonObject, list: List<Message>?) = JsonObject(raw - "messages" + (list?.let { mapOf("messages" to JsonArray(it.takeLast(messages).map { m -> m.raw })) } ?: emptyMap()))
+        put("bots", JsonArray(bots.map { withMessages(it.raw, it.messages) }))
+        put("groups", JsonArray(rooms.map { withMessages(it.raw, it.messages) }))
+        put("sections", JsonArray(sections.map(::JsonPrimitive)))
+    }
+
+    companion object {
+        fun from(o: JsonObject): Snapshot {
+            val bots = o.arr("bots")?.mapNotNull { (it as? JsonObject)?.let { b -> Bot.from(b) } }.orEmpty()
+            val rooms = o.arr("groups")?.mapNotNull { (it as? JsonObject)?.let { g -> Room.from(g) } }.orEmpty()
+            val sections = o.arr("sections")?.mapNotNull { s -> (s as? JsonPrimitive)?.contentOrNull ?: (s as? JsonObject)?.str("name") }.orEmpty()
+            return Snapshot(bots, rooms, sections, o.str("cursor"))
+        }
+    }
+}
 
 /** One frame of `/api/events` (shared/wire.ts ServerFrame); the kinds the phone acts on are typed, the rest kept raw. */
 sealed interface Frame {
@@ -240,6 +258,8 @@ sealed interface Frame {
     data class Runtime(val threadId: String, val type: String, val streamKind: String?, val delta: String?, val event: JsonObject) : Frame
     data class Notify(val notification: JsonObject) : Frame
     data class Sections(val sections: List<String>) : Frame
+    /** The home is going to sleep; [byOwner] when its owner paused it. */
+    data class PowerOff(val byOwner: Boolean) : Frame
     data class Other(val kind: String, val raw: JsonObject) : Frame
 
     companion object {
@@ -258,6 +278,7 @@ sealed interface Frame {
             }
             "runtime" -> o.obj("event")?.let { e -> Runtime(e.str("threadId").orEmpty(), e.str("type").orEmpty(), e.str("streamKind"), e.str("delta"), e) }
             "notify" -> o.obj("notification")?.let(::Notify)
+            "power" -> if (o.str("state") == "sleeping") PowerOff(o.str("by") == "owner") else Other(kind, o)
             "sections" -> Sections(o.arr("sections")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty())
             else -> Other(kind, o)
         }

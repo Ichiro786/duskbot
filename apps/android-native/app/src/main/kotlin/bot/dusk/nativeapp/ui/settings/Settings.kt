@@ -54,6 +54,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import bot.dusk.nativeapp.ui.common.DialogAction
+import bot.dusk.nativeapp.ui.common.GlassDialog
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -148,7 +151,17 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
     val list = places?.places.orEmpty()
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("places")) {
         GlassTopBar("Workspaces", onBack)
+        val wakeOnOpen by model.wakeOnOpen.collectAsStateWithLifecycle()
         LazyColumn(Modifier.weight(1f)) {
+            if (workspace != null) item(key = "wake") {
+                SettingRow(
+                    "Wake when you open dusk bot",
+                    if (wakeOnOpen) "A sleeping Cloud starts as soon as you open the app" else "A sleeping Cloud starts when you send a message or tap Wake now",
+                    Icons.Rounded.Bedtime,
+                    onClick = { model.setWakeOnOpen(!wakeOnOpen) },
+                    trailing = { Switch(wakeOnOpen, model::setWakeOnOpen, Modifier.testTag("places.wakeOnOpen")) },
+                )
+            }
             items(list, key = { it.place.id }) { saved ->
                 val place = saved.place
                 val active = workspace?.saved?.place?.id == place.id
@@ -169,12 +182,13 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
     }
     forgetting?.let { id ->
         val label = list.firstOrNull { it.place.id == id }?.place?.label ?: "this workspace"
-        AlertDialog(
-            onDismissRequest = { forgetting = null },
-            title = { Text("Forget $label?") },
-            text = { Text("This phone stops reaching $label and removes itself from its paired phones when it can. Pair again to come back.") },
-            confirmButton = { TextButton(onClick = { model.forget(id); forgetting = null }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { forgetting = null }) { Text("Cancel") } },
+        GlassDialog(
+            "Forget $label?",
+            "This phone stops reaching $label and removes itself from its paired phones when it can. Its kept chats and unsent messages are erased. Pair again to come back.",
+            onDismiss = { forgetting = null },
+            confirm = DialogAction("Forget", "places.forget.confirm", destructive = true) { model.forget(id); forgetting = null },
+            dismiss = DialogAction("Cancel") { forgetting = null },
+            tag = "places.forget",
         )
     }
 }

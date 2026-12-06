@@ -7,6 +7,15 @@ import bot.dusk.nativeapp.protocol.Connector
 import bot.dusk.nativeapp.protocol.Frame
 import bot.dusk.nativeapp.protocol.HttpError
 import bot.dusk.nativeapp.protocol.Message
+import bot.dusk.nativeapp.protocol.CloudWake
+import bot.dusk.nativeapp.protocol.Flushed
+import bot.dusk.nativeapp.protocol.Outbox
+import bot.dusk.nativeapp.protocol.Outgoing
+import bot.dusk.nativeapp.protocol.Power
+import bot.dusk.nativeapp.protocol.Snapshot
+import bot.dusk.nativeapp.protocol.WakeOutcome
+import bot.dusk.nativeapp.protocol.WakeStage
+import bot.dusk.nativeapp.protocol.power
 import bot.dusk.nativeapp.protocol.RelayGoneException
 import bot.dusk.nativeapp.protocol.Room
 import bot.dusk.nativeapp.protocol.Route
@@ -22,7 +31,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
@@ -37,10 +51,23 @@ import java.util.UUID
 
 sealed interface Link {
     data object Connecting : Link
+    /** A sleeping Cloud starting up: the machine first, then the workspace's own services. */
+    data class Waking(val stage: WakeStage) : Link
+    /** Connected, catching up on what changed: not live until the event stream says hello. */
+    data object Syncing : Link
     data class Online(val route: String) : Link
+    /** A Cloud asleep to save its owner money: the person's next message, or opening the app when they allow it, wakes it. */
+    data object Asleep : Link
+    /** The Cloud was woken too often this hour and won't start again before [until]. */
+    data class Limited(val until: Long) : Link
     data class Offline(val reason: String, val retryAt: Long) : Link
     data object Removed : Link
+    /** The Cloud was deleted. */
+    data object Gone : Link
 }
+
+/** A message written now still reaches the workspace: everywhere but a removed phone or a deleted Cloud. */
+val Link.takesMessages: Boolean get() = this !is Link.Removed && this !is Link.Gone
 
 data class Upload(
     val id: String,
@@ -68,10 +95,18 @@ data class WorkspaceState(
 
 data class Notice(val title: String, val body: String, val botId: String?, val threadId: String?)
 
-/** One paired place, live: its bots and rooms from the snapshot, kept current by `/api/events`, reconnecting with backoff. */
+/**
+ * One paired place, live: its bots and rooms from the snapshot, kept current by `/api/events`, reconnecting with backoff.
+ * Its last conversations and unsent messages are kept in [store], so a sleeping Cloud still shows them. A Cloud found
+ * asleep is woken only for the person: when they send, tap to wake, or open the app with [wakeOnOpen]; otherwise it
+ * stays asleep and nothing asks it anything until one of those happens.
+ */
 class Workspace(
     private val scope: CoroutineScope,
     initial: SavedPlace,
+    private val store: PlaceStore? = null,
+    private val wakeOnOpen: () -> Boolean = { true },
+    private val foreground: () -> Boolean = { true },
     private val remember: suspend (SavedPlace) -> Unit,
 ) {
     var saved: SavedPlace = initial
@@ -90,30 +125,85 @@ class Workspace(
     private val restart = Channel<Unit>(Channel.CONFLATED)
     private var cursor: String? = null
     private val clearing = mutableMapOf<String, Job>()
+    private val outbox = Outbox()
+    private val sending = Mutex()
+    @Volatile private var queued: List<Outgoing> = emptyList()
+    @Volatile private var wantWake = false
+    @Volatile private var heard = false
+    @Volatile private var poweredOff = false
+    private var route = ""
+    private var keeping: Job? = null
 
     fun start() {
         if (loop?.isActive == true) return
-        loop = scope.launch { run() }
+        wantWake = foreground() && wakeOnOpen()
+        loop = scope.launch {
+            restore()
+            run()
+        }
+        keeping = scope.launch { keepConversations() }
     }
 
     fun retry() { retryNow.trySend(Unit) }
 
-    /** The phone's network came back or changed: try at once, and drop a live stream that may be bound to the old network. */
+    /** The person asked for the workspace: a sleeping Cloud starts now. */
+    fun wake() {
+        wantWake = true
+        retryNow.trySend(Unit)
+    }
+
+    /**
+     * The app came to the front, or the phone's network came back or changed: try at once, drop a live stream that may be
+     * bound to the old network, and wake a sleeping Cloud only when the person lets opening dusk bot wake it. Nothing here
+     * keeps a Cloud awake: a Cloud that falls asleep while the app stays open sleeps until the next of these.
+     */
     fun nudge(networkChanged: Boolean) {
         when (_state.value.link) {
-            is Link.Offline -> retryNow.trySend(Unit)
-            is Link.Online -> if (networkChanged) {
+            is Link.Offline, is Link.Limited -> retryNow.trySend(Unit)
+            Link.Asleep -> if (foreground() && wakeOnOpen()) wake()
+            is Link.Online, Link.Syncing -> if (networkChanged) {
                 retryNow.trySend(Unit)
                 restart.trySend(Unit)
             }
-            Link.Connecting, Link.Removed -> Unit
+            Link.Connecting -> if (foreground() && wakeOnOpen()) wantWake = true
+            is Link.Waking, Link.Removed, Link.Gone -> Unit
         }
     }
 
     fun stop() {
         loop?.cancel()
+        keeping?.cancel()
         client?.transport?.close()
         client = null
+    }
+
+    private fun wanted() = wantWake || queued.isNotEmpty()
+
+    private fun queue(change: Outbox.() -> Unit) {
+        outbox.change()
+        queued = outbox.items
+    }
+
+    /** Shows the conversations kept from last time and queues again what was never sent, before the first connection. */
+    private suspend fun restore() {
+        val store = store ?: return
+        val kept = runCatching { store.snapshot() }.getOrNull()
+        val waiting = runCatching { store.outbox() }.getOrNull()
+        _state.update { s ->
+            var next = if (kept != null && !s.loaded) s.copy(loaded = true, bots = kept.bots, rooms = kept.rooms, sections = kept.sections) else s
+            waiting?.items?.forEach { item -> next = next.withMessage(item.threadId, local(item)) }
+            next
+        }
+        if (waiting != null) sending.withLock { queue { waiting.items.forEach { add(it) } } }
+    }
+
+    /** Writes the conversations down a few seconds after they last changed, once the workspace itself has sent them. */
+    private suspend fun keepConversations() {
+        val store = store ?: return
+        _state.map { Snapshot(it.bots, it.rooms, it.sections, null) }.distinctUntilChanged().collectLatest { snapshot ->
+            delay(3_000)
+            if (heard) runCatching { store.saveSnapshot(snapshot) }
+        }
     }
 
     private suspend fun run() {
@@ -122,8 +212,9 @@ class Workspace(
         while (true) {
             _state.update { it.copy(link = Link.Connecting) }
             try {
-                val connected = Connector(saved.place, saved.token, saved.relay).connect(extra)
+                val connected = open(extra) ?: continue
                 attempt = 0
+                wantWake = false
                 adopt(connected)
                 runCatching { connected.client.routes() }.getOrNull()?.let { answer ->
                     extra = answer.direct
@@ -141,6 +232,8 @@ class Workspace(
                 listenUntilRestart(connected.client)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: Stopped) {
+                return
             } catch (e: HttpError) {
                 if (e.status == 401) { _state.update { it.copy(link = Link.Removed) }; return }
                 offline(describe(e), attempt++)
@@ -150,6 +243,58 @@ class Workspace(
                 offline(describe(e), attempt++)
             }
         }
+    }
+
+    private class Stopped : Exception()
+
+    /**
+     * Connects; a Cloud that answers asleep is woken when [wanted], else left asleep until someone wants it (null: try
+     * again). A deleted Cloud stops the loop.
+     */
+    private suspend fun open(extra: List<Route>): Connected? {
+        val connector = Connector(saved.place, saved.token, saved.relay)
+        val first = try { return connector.connect(extra) } catch (e: CancellationException) { throw e } catch (e: Exception) { e }
+        when (val power = first.power) {
+            null -> throw first
+            Power.Gone -> gone()
+            is Power.Limited -> { limited(power.retryAfterMs); return null }
+            Power.Asleep -> if (!wanted()) { asleep(); return null }
+            is Power.Waking -> Unit
+        }
+        val outcome = CloudWake.untilReady(
+            open = { connector.connect(extra) },
+            wake = {
+                val transport = connector.transport(connector.candidates(extra).first())
+                try { WorkspaceClient(transport).wake() } finally { transport.close() }
+            },
+            stage = { stage -> _state.update { it.copy(link = Link.Waking(stage)) } },
+        )
+        return when (outcome) {
+            is WakeOutcome.Ready -> outcome.connected
+            is WakeOutcome.Limited -> { limited(outcome.retryAfterMs); null }
+            WakeOutcome.Gone -> gone()
+            is WakeOutcome.Failed -> throw outcome.reason
+        }
+    }
+
+    private suspend fun asleep() {
+        client?.transport?.close()
+        client = null
+        _state.update { it.copy(link = Link.Asleep) }
+        retryNow.receive()
+    }
+
+    private suspend fun limited(waitMs: Long) {
+        _state.update { it.copy(link = Link.Limited(System.currentTimeMillis() + waitMs)) }
+        select<Unit> {
+            retryNow.onReceive { }
+            onTimeout(waitMs) { }
+        }
+    }
+
+    private suspend fun gone(): Nothing {
+        _state.update { it.copy(link = Link.Gone) }
+        throw Stopped()
     }
 
     private fun describe(e: Throwable): String = when (e) {
@@ -162,6 +307,10 @@ class Workspace(
     private suspend fun offline(reason: String, attempt: Int) {
         client?.transport?.close()
         client = null
+        if (poweredOff) {
+            poweredOff = false
+            return
+        }
         val wait = Connector.backoff(attempt)
         _state.update { it.copy(link = Link.Offline(reason, System.currentTimeMillis() + wait)) }
         select<Unit> {
@@ -174,17 +323,23 @@ class Workspace(
         client?.transport?.close()
         client = connected.client
         cursor = connected.snapshot.cursor
+        route = connected.route
+        poweredOff = false
         val previous = _state.value.bots.associateBy { it.id }
+        heard = true
         _state.update {
             it.copy(
-                link = Link.Online(connected.route),
+                link = Link.Syncing,
                 loaded = true,
                 bots = connected.snapshot.bots.map { bot -> keepTranscript(bot, previous[bot.id]) },
                 rooms = connected.snapshot.rooms,
                 sections = connected.snapshot.sections,
-            )
+            ).withQueued()
         }
     }
+
+    /** A fresh snapshot knows nothing of messages still waiting to go: show them again at the end of their threads. */
+    private fun WorkspaceState.withQueued(): WorkspaceState = queued.fold(this) { s, item -> s.withMessage(item.threadId, local(item)) }
 
     private fun keepTranscript(bot: Bot, previous: Bot?): Bot {
         if (previous == null || previous.threadId != bot.threadId) return bot
@@ -224,8 +379,10 @@ class Workspace(
                 if (!frame.resumed && _state.value.loaded) {
                     val snapshot = client.snapshot()
                     val previous = _state.value.bots.associateBy { it.id }
-                    _state.update { it.copy(bots = snapshot.bots.map { b -> keepTranscript(b, previous[b.id]) }, rooms = snapshot.rooms, sections = snapshot.sections) }
+                    _state.update { it.copy(bots = snapshot.bots.map { b -> keepTranscript(b, previous[b.id]) }, rooms = snapshot.rooms, sections = snapshot.sections).withQueued() }
                 }
+                _state.update { it.copy(link = Link.Online(route)) }
+                scope.launch { flush() }
             }
             is Frame.BotChanged -> _state.update { s ->
                 val id = frame.bot.str("id") ?: return@update s
@@ -258,6 +415,7 @@ class Workspace(
                 val n = frame.notification
                 _notices.tryEmit(Notice(n.str("title") ?: saved.place.label, n.str("body") ?: n.str("text").orEmpty(), n.str("botId"), n.str("threadId")))
             }
+            is Frame.PowerOff -> poweredOff = true
             is Frame.Other -> Unit
         }
     }
@@ -315,25 +473,56 @@ class Workspace(
         }
     }
 
+    private fun local(item: Outgoing) = Message(
+        id = "$LOCAL${item.sendId}", role = "user", kind = "text", at = item.at, text = item.text,
+        parentId = null, sendId = item.sendId, from = null, tool = null, card = null, attachments = emptyList(),
+        raw = JsonObject(mapOf("pending" to JsonPrimitive(true))),
+    )
+
+    /**
+     * Shows the message at once and queues it; it goes as soon as the workspace is live, waking a sleeping Cloud for it,
+     * and goes once however many times the connection drops on the way.
+     */
     fun send(botId: String?, roomId: String?, threadId: String, text: String, replyToId: String? = null, sendId: String = UUID.randomUUID().toString()) {
-        val local = Message(
-            id = "$LOCAL$sendId", role = "user", kind = "text", at = System.currentTimeMillis(), text = text,
-            parentId = null, sendId = sendId, from = null, tool = null, card = null, attachments = emptyList(),
-            raw = JsonObject(mapOf("pending" to JsonPrimitive(true))),
-        )
-        _state.update { it.withMessage(threadId, local).copy(failedSends = it.failedSends - sendId) }
+        val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis())
+        _state.update { it.withMessage(threadId, local(item)).copy(failedSends = it.failedSends - sendId) }
         scope.launch {
-            try {
-                need().send(botId, roomId, threadId, text, replyToId, sendId = sendId)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                _state.update { it.copy(failedSends = it.failedSends + sendId) }
-                report(e)
+            sending.withLock {
+                queue { add(item) }
+                runCatching { store?.saveOutbox(outbox) }
+            }
+            when (_state.value.link) {
+                is Link.Online -> flush()
+                Link.Asleep, is Link.Limited, is Link.Offline -> wake()
+                else -> Unit
             }
         }
     }
 
+    private suspend fun flush() {
+        val done = sending.withLock {
+            val client = client ?: return
+            val drained = outbox.flush(
+                send = { client.send(it.botId, it.roomId, it.threadId, it.text, it.replyToId, sendId = it.sendId) },
+                report = { result ->
+                    if (result is Flushed.Refused) {
+                        _state.update { it.copy(failedSends = it.failedSends + result.item.sendId) }
+                        report(result.reason)
+                    }
+                },
+            )
+            queued = outbox.items
+            runCatching { store?.saveOutbox(outbox) }
+            drained
+        }
+        if (!done && _state.value.link is Link.Online) scope.launch {
+            delay(5_000)
+            if (_state.value.link is Link.Online) flush()
+        }
+    }
+
     fun discardFailed(threadId: String, sendId: String) {
+        scope.launch { sending.withLock { queue { remove(sendId) }; runCatching { store?.saveOutbox(outbox) } } }
         _state.update { s ->
             fun drop(list: List<Message>?) = list?.filterNot { it.sendId == sendId && it.id.startsWith(LOCAL) }
             s.copy(
