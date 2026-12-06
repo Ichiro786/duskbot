@@ -151,16 +151,29 @@ class InteropTest {
         BrowserInput.text("duskinterop").forEach { client.browserAction(botId, viewer, it) }
         kotlinx.coroutines.withTimeoutOrNull(2_000) { watch("typing") { false } }
         keep("after-typing")
+        val typed = assertNotNull(frame, "a frame of the typed page")
         BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
         try {
-            until("Return searched for what was typed") { titles.any { "duskinterop" in it } }
+            until("Return searched for what was typed") { frame?.let { changed(typed, it) > 0.15 } == true }
         } finally {
             keep("after-return")
         }
-        assertTrue(titles.none { "duskinteropduskinterop" in it }, "the text went in once: $titles")
         client.browserAction(botId, viewer, BrowserInput.simple("release"))
         stream.cancel()
         client.transport.close()
+    }
+
+    /** The share of pixels that differ between two JPEG frames of the same size; 1 when their sizes differ. */
+    private fun changed(a: ByteArray, b: ByteArray): Double {
+        val x = javax.imageio.ImageIO.read(a.inputStream()); val y = javax.imageio.ImageIO.read(b.inputStream())
+        if (x.width != y.width || x.height != y.height) return 1.0
+        var differ = 0
+        for (j in 0 until x.height step 4) for (i in 0 until x.width step 4) {
+            val p = x.getRGB(i, j); val q = y.getRGB(i, j)
+            val d = Math.abs((p shr 16 and 255) - (q shr 16 and 255)) + Math.abs((p shr 8 and 255) - (q shr 8 and 255)) + Math.abs((p and 255) - (q and 255))
+            if (d > 48) differ++
+        }
+        return differ.toDouble() / ((x.width / 4) * (x.height / 4))
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {

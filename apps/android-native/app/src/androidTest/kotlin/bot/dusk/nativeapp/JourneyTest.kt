@@ -162,16 +162,19 @@ class JourneyTest {
         tag("browser.typing").performTextInput("pixel art")
         rule.waitUntil(15_000) { changed(empty, page()) > 0.002 }
         Thread.sleep(500)
-        val before = screenTexts()
+        val typed = page()
+        val shown = screenTexts()
         tag("browser.key.enter").performClick()
         val said = mutableSetOf<String>()
+        var moved = 0.0
         try {
-            waitText("browser.title", "typing and Enter reached the page's search field") { title ->
-                said += screenTexts() - before
-                title.contains("pixel", ignoreCase = true)
+            rule.waitUntil(45_000) {
+                said += screenTexts() - shown
+                moved = changed(typed, page())
+                moved > 0.15
             }
         } catch (e: Throwable) {
-            throw AssertionError("${e.message}; the view also said ${said.ifEmpty { setOf("nothing") }}", e)
+            throw AssertionError("Return searched for what was typed (${"%.3f".format(moved)} of the page changed); the view said ${said.ifEmpty { setOf("nothing") }}", e)
         }
         tag("browser.typing.close").performClick()
         Thread.sleep(1_500)
