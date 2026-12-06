@@ -25,3 +25,7 @@ MIT License
 
 Google ML Kit barcode scanning
   ML Kit Terms of Service: https://developers.google.com/ml-kit/terms
+
+Design credit
+  Waking a sleeping Cloud when you message follows the approach of Codync
+  (Apache License 2.0, Copyright 2026 Po Kai Lee). No Codync code is included.

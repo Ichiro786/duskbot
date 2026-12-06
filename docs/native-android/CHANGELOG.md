@@ -1,5 +1,67 @@
 # dusk native for Android: changes
 
+## 0.3.0
+
+### Installing over 0.2.0
+
+- Installs over 0.2.0 in place, with the same signing key and a higher version code. Pairings, settings and drafts
+  carry over. CI installs the actual 0.2.0 APK, pairs it, installs this build over it and checks the pairing still
+  opens the workspace (`UpgradeTest`).
+- Nothing stored is migrated. The new files (kept conversations and the outbox) start empty and fill as the app runs.
+
+### The bot's browser
+
+- It shows the page. 0.2.0 showed a white band and claimed "You're in control" while nobody held the browser. The root
+  cause is in [BROWSER.md](BROWSER.md).
+- The page takes the phone's shape at a desktop width, and follows rotation, full screen, landscape and the keyboard.
+- A frosted bar shows the title and host. Tap it to type an address or a search.
+- Gestures:
+  - long press to drag;
+  - swipe to scroll with momentum;
+  - two fingers to zoom and pan.
+- A key row has Esc, Tab, arrows, Delete and Return.
+- "You're in control" appears only when this phone holds the browser. **Hand back** stays handed back.
+
+### Sleeping Clouds
+
+- A Cloud that has gone to sleep wakes when you send a message, when you tap **Wake now**, or when you open the app.
+  Opening the app wakes it only with **Wake when you open dusk bot** on, which you can set per workspace in Settings →
+  Workspaces.
+- The banner says what is happening: Waking workspace…, Starting services…, Reconnecting…, Synchronizing…. A workspace
+  is shown as connected only once its event stream is live.
+- Nothing polls a sleeping Cloud or keeps it awake. If it falls asleep while the app is open, it stays asleep until you
+  need it.
+- Your last conversations are kept on the phone, sealed with a key in the Android Keystore. They show while the Cloud
+  wakes.
+- Messages you send while it sleeps, or while you are offline, wait in a sealed queue and go once, in order, even if
+  the app restarts or an answer is lost on the way.
+- Details are in [WAKE.md](WAKE.md).
+
+### Rooms and the home list
+
+- A pinned bot is no longer listed twice.
+- Other bots follow the fleet's saved order, and rooms come after them.
+- **Reorder pinned:** drag pinned bots into place. The order is saved for the desktop and other phones too.
+- **Select:** hold a chat to pick several, then pin, mark as read, or make a room from them.
+- **New room:** pick its bots and choose who answers. The choices are dusk picks, everyone, only who you @mention, or
+  one lead.
+- In a room, `@` suggests its members, and the people you mention are sent with the message.
+- A room's avatar tiles its members' pixel faces.
+- Tap a room's header to see its members and who answers.
+- Details are in [ROOMS.md](ROOMS.md).
+
+### Menus and dialogs
+
+- Every menu is the frosted glass menu, and every confirmation is the frosted glass dialog, with blur behind it on
+  Android 12 and later. No Material 2 dropdown or alert dialog is left.
+
+### Limitations
+
+- Waking has been tested against a fake edge that behaves like dusk's, not against a real paid Cloud.
+- Changing a room's mode needs a phone paired with admin rights. The CI phone is not, so only the read-only sheet has
+  run there.
+- The desktop of a bot with its own VM is still not ported. Its browser is.
+
 ## 0.2.0
 
 ### Installing over the last build
