@@ -121,6 +121,7 @@ fun BodyChoices(selected: String?, color: String?, onPick: (String) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutines: () -> Unit, openChat: (String?) -> Unit) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
@@ -143,7 +144,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
             if (bot.title.isNotBlank()) Text(bot.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
             Text(bot.status(state), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, textAlign = TextAlign.Center)
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { openChat(null) }) { Icon(Icons.AutoMirrored.Rounded.Chat, null); Spacer(Modifier.width(8.dp)); Text("Message") }
                 FilledTonalButton(onClick = { patch { put("pinned", !bot.pinned) } }, modifier = Modifier.testTag("profile.pin")) {
                     Icon(Icons.Rounded.PushPin, null); Spacer(Modifier.width(8.dp)); Text(if (bot.pinned) "Unpin" else "Pin")
