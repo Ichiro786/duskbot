@@ -59,6 +59,7 @@ import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.data.WorkspaceState
 import bot.dusk.nativeapp.protocol.Bot
 import bot.dusk.nativeapp.protocol.Room
+import bot.dusk.nativeapp.ui.LocalModel
 import bot.dusk.nativeapp.ui.avatar.BotAvatar
 import bot.dusk.nativeapp.ui.avatar.Mood
 import bot.dusk.nativeapp.ui.avatar.PixelSprite
@@ -252,7 +253,7 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
 @Composable
 fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false) {
     val haptic = rememberHaptic()
-    val workspace = bot.dusk.nativeapp.ui.LocalModel.current.workspace.value
+    val workspace = LocalModel.current.workspace.value
     var menu by remember { mutableStateOf(false) }
     Box {
     Row(
