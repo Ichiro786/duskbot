@@ -1,6 +1,9 @@
 package bot.dusk.nativeapp.ui
 
 import bot.dusk.nativeapp.ui.computer.BrowserScreen
+import bot.dusk.nativeapp.ui.common.LocalMenus
+import bot.dusk.nativeapp.ui.common.MenuLayer
+import bot.dusk.nativeapp.ui.common.Menus
 import bot.dusk.nativeapp.ui.profile.AgentPage
 
 import androidx.compose.animation.core.tween
@@ -91,12 +94,14 @@ fun AppRoot(model: AppModel) {
     DuskTheme(settled) {
         val snackbar = remember { SnackbarHostState() }
         val haze = remember { HazeState() }
+        val menus = remember { Menus() }
         val nav = rememberNavController()
-        CompositionLocalProvider(LocalSnackbar provides snackbar, LocalModel provides model, LocalHaze provides haze) {
+        CompositionLocalProvider(LocalSnackbar provides snackbar, LocalModel provides model, LocalHaze provides haze, LocalMenus provides menus) {
             Surface(Modifier.fillMaxSize().testTag("app"), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
             Box(Modifier.fillMaxSize()) {
                 Graph(nav, model, settled, start = if (vault.places.isEmpty()) Routes.PAIR else Routes.HOME)
                 SnackbarHost(snackbar, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
+                MenuLayer(menus)
             }
             }
             Errors(model, snackbar)

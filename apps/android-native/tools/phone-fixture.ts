@@ -1,8 +1,7 @@
 // An isolated workspace for the native app's interop tests (docs/verification/README.md): a fake-engine harness, a
-// local link service with the workspace's phone hub, and a companion sidecar. Writes what a phone needs to pair to
-// the file given, then serves until stopped.
+// local link service with the workspace's phone hub and a companion sidecar, its bots' browser on a real Chrome when
+// NATIVE_FIXTURE_CHROME names one. Writes what a phone needs to pair to the file given, then serves until stopped.
 //   node --experimental-strip-types apps/android-native/tools/phone-fixture.ts <out.json>
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -14,6 +13,8 @@ import { createProxyHandler } from "../../companion/src/proxy.ts";
 import { sha256hex, x25519Pair } from "../../../electron/vps-link-protocol.mjs";
 import { createPhoneHub, harnessSync } from "../../link-service/agent.mjs";
 import { createLinkService } from "../../link-service/src/app.mjs";
+import { installAgentBrowserBinary } from "../../../server/browser-engine.ts";
+import { launchVerificationServer } from "../../../scripts/control-dusk.ts";
 
 const out = process.argv[2];
 if (!out) throw new Error("usage: phone-fixture.ts <out.json>");
@@ -24,24 +25,18 @@ const stop = async () => { for (const cleanup of cleanups.reverse()) { try { awa
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
-const child = spawn(process.execPath, ["--experimental-strip-types", "scripts/control-dusk.ts", "launch"], { stdio: ["ignore", "pipe", "inherit"] });
-cleanups.push(() => child.kill("SIGINT"));
-const harness = await new Promise<string>((resolve, reject) => {
-  let text = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    text += chunk.toString();
-    const match = /"url":\s*"(http:\/\/127\.0\.0\.1:\d+)"/.exec(text);
-    if (match) resolve(match[1]);
-  });
-  child.once("exit", (code) => reject(new Error(`fixture exited ${code}`)));
-});
+const dir = mkdtempSync(join(tmpdir(), "dusk-native-fixture-"));
+cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+const chrome = process.env.NATIVE_FIXTURE_CHROME?.trim();
+const browser = chrome ? { binaryPath: await installAgentBrowserBinary({ dataDir: join(dir, "agent-browser") }), executablePath: chrome } : undefined;
+const server = await launchVerificationServer(process.env, undefined, undefined, browser);
+cleanups.push(() => server.close());
+const harness = server.info.url;
 const owner = async (method: string, path: string, body?: unknown) => {
   const response = await fetch(`${harness}${path}`, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: response.status, body: await response.json().catch(() => null) as any };
 };
 
-const dir = mkdtempSync(join(tmpdir(), "dusk-native-fixture-"));
-cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
 const service = createLinkService({ base: "http://link.test", dataDir: join(dir, "link"), scriptPath: "apps/link-service/install.sh", agentPath: "apps/link-service/agent.mjs", trustProxy: false });
 const relayServer = createServer((req, res) => void service.handler(req, res));
 const relayBase = `http://127.0.0.1:${await listen(relayServer)}`;
@@ -85,7 +80,7 @@ for (const [name, color, mascotBody, pinned] of [["Quill", "purple", "drip", tru
 }
 await owner("PATCH", `/api/bots/${botId}`, { color: "orange", mascotBody: "hoot", pinned: true });
 writeFileSync(out, JSON.stringify({
-  harness, relayBase, companion, botId,
+  harness, relayBase, companion, botId, browser: Boolean(browser),
   relay: { link: relayPairing.link, code: relayPairing.code ?? null },
   companionLink: companionPairing.link,
 }, null, 2));

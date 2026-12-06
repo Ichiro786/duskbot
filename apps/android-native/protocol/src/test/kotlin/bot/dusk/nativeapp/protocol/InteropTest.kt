@@ -1,12 +1,14 @@
 package bot.dusk.nativeapp.protocol
 
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assume.assumeTrue
 import java.io.File
 import java.util.UUID
@@ -19,6 +21,18 @@ import kotlin.test.assertTrue
 class InteropTest {
     private val fixture: JsonObject? = System.getProperty("dusk.fixture")?.takeIf { it.isNotEmpty() }?.let { WireJson.parseToJsonElement(File(it).readText()).jsonObject }
     private val device = DeviceInfo("Interop test phone", "native-test", UUID.randomUUID().toString())
+
+    /** The companion link redeems once; every test that needs it shares the phone it paired. */
+    private suspend fun companion(f: JsonObject): Paired = paired ?: run {
+        val payload = assertNotNull(Links.parseMobileLink(f.str("companionLink")!!))
+        val local = payload.copy(via = payload.via.filterIsInstance<Route.Local>())
+        assertTrue(local.via.isNotEmpty())
+        Pairing.redeem(local, UUID.randomUUID().toString(), device, null).also { paired = it }
+    }
+
+    companion object {
+        private var paired: Paired? = null
+    }
 
     private suspend fun chat(connected: Connected, botId: String, label: String) {
         val bot = assertNotNull(connected.snapshot.bots.firstOrNull { it.id == botId }, "the fixture's bot is listed")
@@ -46,15 +60,50 @@ class InteropTest {
     @Test fun companionRoute() = runBlocking {
         val f = fixture
         assumeTrue("no fixture", f != null)
-        val payload = assertNotNull(Links.parseMobileLink(f!!.str("companionLink")!!))
-        val local = payload.copy(via = payload.via.filterIsInstance<Route.Local>())
-        assertTrue(local.via.isNotEmpty())
-        val paired = Pairing.redeem(local, UUID.randomUUID().toString(), device, null)
+        val paired = companion(f!!)
         assertEquals("companion", paired.place.transport)
         assertTrue(paired.token.startsWith("dusk_sess_"))
         val connected = Connector(paired.place, paired.token, null).connect()
         chat(connected, f.str("botId")!!, "companion")
         connected.client.transport.close()
+    }
+
+    /**
+     * The bot's real browser (the fixture's Chrome) through the phone's own client: the page takes the panel's shape at a
+     * desktop width, a take makes this phone the driver, a resize reshapes the page, and a release leaves nobody holding it.
+     */
+    @Test fun liveBrowser() = runBlocking {
+        val f = fixture
+        assumeTrue("no fixture", f != null)
+        assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
+        val paired = companion(f)
+        val client = Connector(paired.place, paired.token, null).connect().client
+        val botId = f.str("botId")!!
+        val events = kotlinx.coroutines.channels.Channel<LiveEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val stream = launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
+        var viewer = ""
+        suspend fun until(what: String, ms: Long = 60_000, ok: (LiveEvent) -> Boolean): LiveEvent = withTimeout(ms) {
+            var found: LiveEvent? = null
+            while (found == null) {
+                val event = events.receive()
+                if (event is LiveEvent.Ready) viewer = event.viewerId
+                if (event is LiveEvent.Frame && viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
+                if (event is LiveEvent.Failed) error("$what: the browser failed: ${event.message}")
+                if (ok(event)) found = event
+            }
+            found
+        }
+        until("ready") { it is LiveEvent.Ready }
+        client.browserAction(botId, viewer, BrowserInput.simple("take"))
+        until("this phone drives") { it is LiveEvent.Control && it.controller == Controller.You }
+        val tall = until("a frame in the panel's shape") { it is LiveEvent.Frame && it.deviceWidth == 1280 } as LiveEvent.Frame
+        assertEquals(2175, tall.deviceHeight, "a 412×700 panel gets a 1280×2175 page")
+        client.browserAction(botId, viewer, BrowserInput.resize(800, 380))
+        until("a frame in the new shape") { it is LiveEvent.Frame && it.deviceHeight == 608 }
+        client.browserAction(botId, viewer, BrowserInput.simple("release"))
+        until("nobody holds it after release") { it is LiveEvent.Control && it.controller == Controller.Unclaimed }
+        stream.cancel()
+        client.transport.close()
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {

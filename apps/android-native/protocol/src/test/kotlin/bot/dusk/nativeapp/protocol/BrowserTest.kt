@@ -6,6 +6,7 @@ import kotlinx.serialization.json.jsonObject
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -30,8 +31,9 @@ class BrowserTest {
     }
 
     @Test fun controlNamesWhoDrives() {
-        assertEquals(Controller.You, (LiveEvent.parse("control", "{\"owned\":true,\"controlling\":true}") as LiveEvent.Control).controller)
-        assertEquals(Controller.Agent, (LiveEvent.parse("control", "{\"owned\":true}") as LiveEvent.Control).controller)
+        assertEquals(Controller.You, (LiveEvent.parse("control", "{\"held\":true,\"owned\":true,\"controlling\":true}") as LiveEvent.Control).controller)
+        assertEquals(Controller.Agent, (LiveEvent.parse("control", "{\"held\":true,\"owned\":true}") as LiveEvent.Control).controller)
+        assertEquals(Controller.Unclaimed, (LiveEvent.parse("control", "{\"held\":false,\"owned\":true,\"controlling\":true}") as LiveEvent.Control).controller)
         assertEquals(Controller.AnotherViewer, (LiveEvent.parse("control", "{\"held\":true}") as LiveEvent.Control).controller)
         val dialog = LiveEvent.parse("control", "{\"dialog\":{\"type\":\"prompt\",\"message\":\"Name?\",\"defaultValue\":\"\"}}") as LiveEvent.Control
         assertEquals(BrowserDialog("prompt", "Name?", ""), dialog.dialog)
@@ -68,5 +70,20 @@ class BrowserTest {
         ).jsonObject)!!
         assertEquals(setOf("👍"), message.mine)
         assertEquals(listOf(Triple("👍", 2, true), Triple("🎉", 1, false)), message.reactions.tally())
+    }
+
+    @Test fun blankPages() {
+        assertTrue(blankPage(""))
+        assertTrue(blankPage("about:blank"))
+        assertTrue(blankPage("chrome://newtab/"))
+        assertTrue(blankPage("chrome://new-tab-page/"))
+        assertFalse(blankPage("https://example.com/"))
+    }
+
+    @Test fun typedAddresses() {
+        assertEquals("https://example.com", addressTarget(" example.com "))
+        assertEquals("http://a.test/x", addressTarget("http://a.test/x"))
+        assertEquals("https://www.google.com/search?q=pixel+art+cats", addressTarget("pixel art cats"))
+        assertEquals(null, addressTarget("   "))
     }
 }

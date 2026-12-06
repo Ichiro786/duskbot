@@ -9,7 +9,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import java.util.Base64
 
-/** Who drives a bot's browser, in the v1 live view's words (src/lib/browser-stream-v1.ts liveControl). */
+/**
+ * Who drives a bot's browser. [You] only while this phone holds it: a `together` view of the person's own browser reads
+ * `owned` and `controlling` with nobody holding it (server/browser/viewers/core.ts controlFor), and that is [Unclaimed].
+ * [Agent] is a hold of this person's that waits for the bot's current step.
+ */
 enum class Controller { You, Agent, AnotherViewer, Unclaimed }
 
 data class BrowserTab(val id: String, val title: String, val url: String, val active: Boolean)
@@ -54,10 +58,11 @@ sealed interface LiveEvent {
                 }
                 "control" -> {
                     val owned = o.bool("owned") == true
+                    val held = o.bool("held") == true
                     val controller = when {
-                        owned && o.bool("controlling") == true -> Controller.You
-                        owned -> Controller.Agent
-                        o.bool("held") == true -> Controller.AnotherViewer
+                        held && owned && o.bool("controlling") == true -> Controller.You
+                        held && owned -> Controller.Agent
+                        held -> Controller.AnotherViewer
                         else -> Controller.Unclaimed
                     }
                     val d = o.obj("dialog")
@@ -84,6 +89,12 @@ object BrowserInput {
     fun mouse(event: String, x: Float, y: Float, clicks: Int = 1, button: String = "left"): JsonObject = buildJsonObject {
         put("type", "input_mouse"); put("eventType", event); put("x", clamp(x)); put("y", clamp(y))
         put("button", if (event == "mouseMoved") "none" else button); put("clickCount", clicks); put("modifiers", 0)
+    }
+
+    /** A move with the left button held, which the page sees as a drag. */
+    fun drag(x: Float, y: Float): JsonObject = buildJsonObject {
+        put("type", "input_mouse"); put("eventType", "mouseMoved"); put("x", clamp(x)); put("y", clamp(y))
+        put("button", "left"); put("clickCount", 0); put("modifiers", 0)
     }
 
     fun wheel(x: Float, y: Float, dx: Float, dy: Float): JsonObject = buildJsonObject {
@@ -113,6 +124,7 @@ object BrowserInput {
     fun simple(type: String): JsonObject = buildJsonObject { put("type", type) }
     fun navigate(url: String): JsonObject = buildJsonObject { put("type", "navigate"); put("url", url) }
     fun tab(type: String, tabId: String): JsonObject = buildJsonObject { put("type", type); put("tabId", tabId) }
+    fun newTab(url: String): JsonObject = buildJsonObject { put("type", "tab-new"); put("url", url) }
     fun resize(width: Int, height: Int): JsonObject = buildJsonObject { put("type", "resize"); put("width", width); put("height", height) }
     fun dialog(accept: Boolean, promptText: String?): JsonObject = buildJsonObject {
         put("type", "dialog"); put("accept", accept); if (promptText != null) put("promptText", promptText.take(CHAR_LIMIT))
@@ -171,3 +183,21 @@ fun jpegSize(bytes: ByteArray): Pair<Int, Int>? {
 
 /** Seconds between reconnects after the live view drops, as the web client waits; after the last one it stops. */
 val LIVE_RETRY_SECONDS = listOf(1, 2, 4, 8, 15)
+
+/** The page a browser that shows nothing yet opens on (src/components/bot-panel/LocalBrowser.tsx START_PAGE). */
+const val START_PAGE = "https://www.google.com/"
+
+/** A tab with nothing on it yet (src/lib/local-browser.ts blankPage). */
+fun blankPage(url: String): Boolean {
+    val bare = url.trim().lowercase()
+    return bare.isEmpty() || bare == "about:blank" || bare.startsWith("chrome://newtab") || bare.startsWith("chrome://new-tab-page") || bare.startsWith("chrome-search://")
+}
+
+/** What a typed address opens: a web address as it is, a bare name as https, anything else as a search. */
+fun addressTarget(typed: String): String? {
+    val text = typed.trim()
+    if (text.isEmpty()) return null
+    if (Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(text)) return text
+    val looksLikeHost = !text.contains(' ') && (text.contains('.') || text.startsWith("localhost")) && !text.endsWith('.')
+    return if (looksLikeHost) "https://$text" else "https://www.google.com/search?q=" + java.net.URLEncoder.encode(text, "UTF-8")
+}

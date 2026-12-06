@@ -10,6 +10,8 @@ import bot.dusk.nativeapp.protocol.Controller
 import bot.dusk.nativeapp.protocol.HttpError
 import bot.dusk.nativeapp.protocol.LIVE_RETRY_SECONDS
 import bot.dusk.nativeapp.protocol.LiveEvent
+import bot.dusk.nativeapp.protocol.START_PAGE
+import bot.dusk.nativeapp.protocol.blankPage
 import bot.dusk.nativeapp.protocol.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,12 +23,15 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -49,7 +54,13 @@ data class LiveView(
     val dialog: BrowserDialog? = null,
     val url: String = "",
     val tabs: List<BrowserTab> = emptyList(),
+    val fill: Boolean = true,
 ) {
+    val activeTab: BrowserTab? get() = tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
+
+    /** Only a live view that shows the page and that this phone drives is in the person's hands. */
+    val usable: Boolean get() = status == LiveStatus.Live && frame != null && controller == Controller.You
+
     companion object {
         /** The page size the phone app asks for (src/mobile/PhoneBrowserTakeover.tsx DESKTOP_VIEWPORT). */
         val DESKTOP = 1280 to 800
@@ -60,6 +71,8 @@ data class LiveView(
  * One bot's browser, live: frames in over `/browser/live`, each acknowledged, the person's input out over
  * `/browser/action` in order, moves coalesced. After a drop it reconnects 1, 2, 4, 8 and 15 s later, asking for the hold it
  * had, and never replays input queued before the drop. [start] again after [Stopped][LiveStatus.Stopped] tries afresh.
+ * The page takes the shape of the panel it is shown in ([fit]), and a browser with only blank tabs opens [START_PAGE] once
+ * this phone drives it, as the phone app does.
  */
 class BrowserSession(private val scope: CoroutineScope, private val workspace: Workspace, val botId: String, private val threadId: String?) {
     private val _view = MutableStateFlow(LiveView())
@@ -78,6 +91,48 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
     private val lock = Mutex()
     private val queue = mutableListOf<JsonObject>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
+    private val panel = MutableStateFlow<Pair<Int, Int>?>(null)
+    private var sizing: Job? = null
+    @Volatile private var opened = false
+    @Volatile private var wantsControl = true
+
+    /** The size, in dp, the page is shown in; the page follows it while this phone may set it. */
+    fun fit(width: Int, height: Int) {
+        if (width < 100 || height < 100) return
+        if (panel.value == (width to height)) return
+        panel.value = width to height
+        resize()
+    }
+
+    /** Fill: the page takes the panel's shape. Off: the desktop page the phone app shows, letterboxed. */
+    fun fill(on: Boolean) {
+        if (_view.value.fill == on) return
+        _view.update { it.copy(fill = on) }
+        resize()
+    }
+
+    private fun wanted(): Pair<Int, Int> = if (_view.value.fill) panel.value ?: LiveView.DESKTOP else LiveView.DESKTOP
+
+    private fun resize() {
+        val id = viewerId ?: return
+        val client = workspace.client ?: return
+        if (_view.value.controller == Controller.Agent || _view.value.controller == Controller.AnotherViewer) return
+        sizing?.cancel()
+        sizing = scope.launch {
+            delay(250)
+            val (w, h) = wanted()
+            runCatching { client.browserAction(botId, id, BrowserInput.resize(w, h)) }
+        }
+    }
+
+    private fun openStartPage() {
+        val view = _view.value
+        if (opened || view.controller != Controller.You || viewerId == null) return
+        if (view.tabs.any { !blankPage(it.url) }) { opened = true; return }
+        if (view.tabs.isEmpty() && view.url.isNotEmpty() && !blankPage(view.url)) { opened = true; return }
+        opened = true
+        input(if (view.tabs.isEmpty()) BrowserInput.newTab(START_PAGE) else BrowserInput.navigate(START_PAGE))
+    }
 
     fun start() {
         if (job?.isActive == true) return
@@ -104,6 +159,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
             }
             viewerId = null
             lock.withLock { queue.clear() }
+            _view.update { it.copy(controller = Controller.Unclaimed, dialog = null) }
             if (ended.asleep) { _view.update { it.copy(status = LiveStatus.Asleep) }; return }
             if (!ended.retryable) { _view.update { it.copy(status = LiveStatus.Stopped(ended.reason ?: "The browser closed")) }; return }
             if (ended.heard) attempt = 0
@@ -123,7 +179,9 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
 
     private suspend fun listen(): Ended {
         val client = workspace.client ?: return Ended(true, "${workspace.saved.place.label} isn't connected")
-        val (width, height) = LiveView.DESKTOP
+        withTimeoutOrNull(1_500) { panel.filterNotNull().first() }
+        val (width, height) = wanted()
+        _view.update { if (it.frame == null) it.copy(page = width to height) else it }
         var heard = false
         var result = Ended(true, null)
         heardAt = System.currentTimeMillis()
@@ -139,7 +197,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                             batch = event.inputBatch
                             heard = true
                             _view.update { it.copy(status = LiveStatus.Live) }
-                            take()
+                            claim()
                         }
                         LiveEvent.Heartbeat -> heard = true
                         is LiveEvent.Frame -> {
@@ -150,14 +208,22 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                             if (image != null) _view.update { it.copy(frame = image, page = if (w > 0 && h > 0) w to h else it.page, status = LiveStatus.Live) }
                             scope.launch { runCatching { client.browserAction(botId, id, ack(event.seq)) } }
                         }
-                        is LiveEvent.Tabs -> _view.update { it.copy(tabs = event.tabs) }
+                        is LiveEvent.Tabs -> {
+                            _view.update { it.copy(tabs = event.tabs) }
+                            if (event.tabs.any { !blankPage(it.url) }) opened = true
+                            openStartPage()
+                        }
                         is LiveEvent.Url -> _view.update { it.copy(url = event.url) }
                         is LiveEvent.Clipboard -> _clipboard.tryEmit(event.text)
                         is LiveEvent.Viewport -> _view.update { if (it.frame == null) it.copy(page = event.width to event.height) else it }
                         is LiveEvent.Control -> {
                             val before = _view.value.controller
                             _view.update { it.copy(controller = event.controller, dialog = event.dialog) }
-                            if (event.controller == Controller.Unclaimed && before != Controller.Unclaimed) take()
+                            if (event.controller == Controller.Unclaimed && before != Controller.Unclaimed) claim()
+                            if (event.controller == Controller.You && before != Controller.You) {
+                                openStartPage()
+                                resize()
+                            }
                         }
                         is LiveEvent.Failed -> {
                             result = Ended(event.retryable, event.message, event.asleep, heard)
@@ -183,17 +249,24 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
 
     private fun ack(seq: Long): JsonObject = buildJsonObject { put("type", "ack"); put("seq", seq) }
 
-    /** Asks for control, as the phone app does whenever the view opens on a browser nobody drives. */
+    /** Asks for control, and keeps asking for it after a reconnect until [handBack]. */
     fun take() {
+        wantsControl = true
+        claim()
+    }
+
+    /** Takes a browser nobody else drives, as the phone app does when the view opens, unless the person handed it back. */
+    private fun claim() {
         val id = viewerId ?: return
         val client = workspace.client ?: return
-        if (_view.value.controller == Controller.AnotherViewer) return
+        if (!wantsControl || _view.value.controller == Controller.AnotherViewer) return
         scope.launch {
             try { client.browserAction(botId, id, BrowserInput.simple("take")) } catch (e: CancellationException) { throw e } catch (e: Exception) { _notices.tryEmit(reason(e)) }
         }
     }
 
     fun handBack() {
+        wantsControl = false
         val id = viewerId ?: return
         val client = workspace.client ?: return
         scope.launch { runCatching { client.browserAction(botId, id, BrowserInput.simple("release")) } }
@@ -213,7 +286,8 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
         return true
     }
 
-    fun inputs(bodies: List<JsonObject>) = bodies.forEach(::input)
+    /** Queues each in turn; false, and nothing more queued, once one is refused. */
+    fun inputs(bodies: List<JsonObject>): Boolean = bodies.all(::input)
 
     private suspend fun drain() {
         for (signal in wake) {

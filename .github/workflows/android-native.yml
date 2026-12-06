@@ -104,8 +104,14 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Let the bots' Chrome build its sandbox on this runner
+        # Ubuntu 24.04 restricts unprivileged user namespaces; Chrome's own documented fix for 23.10 and later. The
+        # sandbox itself stays on.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Start the phone fixture
         working-directory: .
+        env:
+          NATIVE_FIXTURE_CHROME: /usr/bin/google-chrome
         run: |
           node --experimental-strip-types apps/android-native/tools/phone-fixture.ts "$RUNNER_TEMP/fixture.json" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/fixture.json" ] && exit 0; sleep 2; done
@@ -113,7 +119,7 @@ jobs:
       - name: Interop tests
         run: ./gradlew --no-daemon --console=plain :protocol:test --tests '*InteropTest*' -Ddusk.fixture="$RUNNER_TEMP/fixture.json" > interop.log 2>&1 || { tail -80 interop.log; tail -40 "$RUNNER_TEMP/fixture.log"; python3 tools/ci-annotate.py "interop" interop.log protocol/build/test-results; exit 1; }
       - name: Every interop test ran
-        run: python3 -c "import glob,re,sys; x=open(glob.glob('protocol/build/test-results/test/*InteropTest.xml')[0]).read(); m=re.search(r'tests=\"(\d+)\" skipped=\"(\d+)\"',x); print(m.group(0)); sys.exit(0 if m and m.group(2)=='0' and int(m.group(1))>=2 else 1)"
+        run: python3 -c "import glob,re,sys; x=open(glob.glob('protocol/build/test-results/test/*InteropTest.xml')[0]).read(); m=re.search(r'tests=\"(\d+)\" skipped=\"(\d+)\"',x); print(m.group(0)); sys.exit(0 if m and m.group(2)=='0' and int(m.group(1))>=3 else 1)"
 
   emulator:
     name: emulator tests and screenshots
@@ -140,11 +146,16 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Let the bots' Chrome build its sandbox on this runner
+        # Ubuntu 24.04 restricts unprivileged user namespaces; Chrome's own documented fix for 23.10 and later. The
+        # sandbox itself stays on.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Start the phone fixture
         working-directory: .
         env:
           PHONE_HOST: 10.0.2.2
           LINK_OUT: ${{ runner.temp }}/link.txt
+          NATIVE_FIXTURE_CHROME: /usr/bin/google-chrome
         run: |
           node --experimental-strip-types apps/android-native/tools/phone-fixture.ts "$RUNNER_TEMP/fixture.json" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/link.txt" ] && exit 0; sleep 2; done

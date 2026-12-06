@@ -1,6 +1,21 @@
 package bot.dusk.nativeapp
 
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.util.Base64
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrElseNullable
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeUp
+import androidx.lifecycle.Lifecycle
+import kotlin.math.abs
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -88,6 +103,139 @@ class JourneyTest {
         await("home")
     }
 
+    private fun seen(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun text(tag: String): String = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrElseNullable(SemanticsProperties.Text) { null }?.joinToString(" ") { it.text }.orEmpty()
+    private fun waitText(tag: String, what: String, timeout: Long = 45_000, ok: (String) -> Boolean) {
+        try { rule.waitUntil(timeout) { ok(text(tag)) } } catch (e: Throwable) { throw AssertionError("$what; $tag reads \"${text(tag)}\"", e) }
+    }
+    private fun inControl() = waitText("browser.status", "this phone drives the browser") { it.startsWith("You're in control ·") }
+    private fun page(): Bitmap = tag("browser.screen").captureToImage().asAndroidBitmap()
+
+    /** The share of pixels that changed between two captures of the page. */
+    private fun changed(a: Bitmap, b: Bitmap): Double {
+        if (a.width != b.width || a.height != b.height) return 1.0
+        val pa = IntArray(a.width * a.height).also { a.getPixels(it, 0, a.width, 0, 0, a.width, a.height) }
+        val pb = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+        var differ = 0
+        for (i in pa.indices) {
+            val x = pa[i]; val y = pb[i]
+            val d = abs(Color.red(x) - Color.red(y)) + abs(Color.green(x) - Color.green(y)) + abs(Color.blue(x) - Color.blue(y))
+            if (d > 48) differ++
+        }
+        return differ.toDouble() / pa.size
+    }
+
+    /** Where the page draws a link's blue, in the screen node's own pixels; null when there is none. */
+    private fun linkAt(image: Bitmap): Offset? {
+        val px = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
+        var sx = 0L; var sy = 0L; var n = 0
+        for (i in px.indices) {
+            val c = px[i]
+            val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+            if (b - r > 45 && b - g > 30 && b > 90) { sx += i % image.width; sy += i / image.width; n++ }
+        }
+        return if (n < 12) null else Offset(sx.toFloat() / n, sy.toFloat() / n)
+    }
+
+    /**
+     * The bot's real browser (the fixture's Chrome): the start page renders and keeps sending frames, typing reaches the
+     * focused search field, the address bar opens a page, a tap on a link follows it, a swipe scrolls the page, the menu
+     * goes back, control is handed back and taken again, and the view survives full screen, landscape and the app
+     * going to the background.
+     */
+    private fun browser() {
+        inControl()
+        waitText("browser.title", "the start page loads", 60_000) { it.isNotBlank() && it != "New tab" }
+        Thread.sleep(2_500)
+        saveShot("21-computer-amoled")
+        val first = page()
+        val flat = Bitmap.createBitmap(first.width, first.height, Bitmap.Config.ARGB_8888).apply { eraseColor(first.getPixel(2, 2)) }
+        assertTrue("the start page drew more than one colour", changed(first, flat) > 0.005)
+
+        tag("browser.keyboard").performClick()
+        rule.waitUntil(10_000) { seen("browser.typing") }
+        tag("browser.typing").performTextInput("pixel art")
+        Thread.sleep(400)
+        tag("browser.key.enter").performClick()
+        waitText("browser.title", "typing and Enter reached the page's search field") { it.contains("pixel", ignoreCase = true) }
+        tag("browser.typing.close").performClick()
+        Thread.sleep(1_500)
+        saveShot("27-browser-typed")
+
+        tag("browser.addressbar").performClick()
+        rule.waitUntil(10_000) { seen("browser.address") }
+        tag("browser.address").performTextReplacement("example.com")
+        tag("browser.address").performImeAction()
+        waitText("browser.status", "the address bar opened example.com") { it.endsWith("example.com") }
+        waitText("browser.title", "example.com rendered") { it.contains("Example Domain") }
+        Thread.sleep(2_000)
+        Espresso.closeSoftKeyboard()
+        rule.waitForIdle()
+        saveShot("28-browser-example")
+
+        val link = linkAt(page())
+        assertTrue("example.com shows its link", link != null)
+        tag("browser.screen").performTouchInput { click(link!!) }
+        waitText("browser.status", "a tap on the link followed it") { it.endsWith("iana.org") }
+        Thread.sleep(2_500)
+        val top = page()
+        tag("browser.screen").performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.3f, durationMillis = 400) }
+        Thread.sleep(2_500)
+        val scrolled = page()
+        val moved = changed(top, scrolled)
+        assertTrue("a swipe scrolled the page (${"%.3f".format(moved)} of it changed)", moved > 0.04)
+        saveShot("29-browser-scrolled")
+
+        tag("browser.screen").performTouchInput { pinch(center - Offset(60f, 0f), center + Offset(60f, 0f), center - Offset(260f, 0f), center + Offset(260f, 0f), durationMillis = 500) }
+        rule.waitUntil(10_000) { seen("browser.zoom") }
+        saveShot("30-browser-zoomed")
+        tag("browser.zoom").performClick()
+        rule.waitUntil(10_000) { !seen("browser.zoom") }
+
+        tag("browser.menu").performClick()
+        await("browser.menu.sheet")
+        Thread.sleep(700)
+        saveShot("31-browser-menu")
+        tag("browser.menu.back").performClick()
+        waitText("browser.status", "Back in the menu went back") { it.endsWith("example.com") }
+
+        tag("browser.control").performClick()
+        waitText("browser.status", "Hand back left the browser to the bot") { !it.startsWith("You're in control") }
+        Thread.sleep(800)
+        saveShot("32-browser-handed-back")
+        tag("browser.control").performClick()
+        inControl()
+
+        tag("browser.fullscreen").performClick()
+        rule.waitUntil(10_000) { seen("browser.fullscreen.exit") }
+        Thread.sleep(1_500)
+        saveShot("33-browser-fullscreen")
+        tag("browser.fullscreen.exit").performClick()
+        rule.waitUntil(10_000) { seen("browser.status") }
+
+        tag("browser.menu").performClick()
+        await("browser.menu.sheet")
+        tag("browser.menu.landscape").performClick()
+        rule.waitUntil(15_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        inControl()
+        Thread.sleep(2_500)
+        saveShot("34-browser-landscape")
+        tag("browser.menu").performClick()
+        await("browser.menu.sheet")
+        tag("browser.menu.landscape").performClick()
+        rule.waitUntil(15_000) { rule.activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
+
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        Thread.sleep(1_500)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        inControl()
+        waitText("browser.status", "the page came back after the app returned") { it.endsWith("example.com") }
+        val before = page()
+        Thread.sleep(300)
+        assertTrue("frames arrive after returning", linkAt(before) != null)
+    }
+
     @Test
     fun pairsThenWalksTheApp() {
         assumeTrue("needs -e pairLinkB64 from the phone fixture", link != null)
@@ -138,9 +286,9 @@ class JourneyTest {
         rule.waitUntil(15_000) { !has("menu") && has("reaction.chip") }
         saveShot("18-reaction-amoled")
         tag("chat.computer").performClick()
-        rule.waitUntil(30_000) { has("browser.status") || has("computer.sheet") }
-        Thread.sleep(2_500)
-        saveShot("21-computer-amoled")
+        rule.waitUntil(30_000) { seen("browser.status") || has("computer.sheet") }
+        assertTrue("Rivet's computer button opens its browser", seen("browser.status"))
+        browser()
         back()
         await("chat")
         tag("chat.tasks").performClick()
