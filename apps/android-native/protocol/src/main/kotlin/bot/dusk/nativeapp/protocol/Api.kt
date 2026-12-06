@@ -18,19 +18,21 @@ import kotlinx.serialization.json.put
 import java.net.URLEncoder
 import java.util.UUID
 
-data class SseEvent(val id: String?, val data: String)
+/** [event]: the `event:` field, "message" when the stream names none. */
+data class SseEvent(val id: String?, val data: String, val event: String = "message")
 
 object Sse {
     /** text/event-stream (WHATWG HTML 9.2.6): fields per line, a blank line ends the event, `:` lines are comments. */
     fun events(lines: Sequence<String>): Sequence<SseEvent> = sequence {
         var id: String? = null
+        var name = "message"
         val data = StringBuilder()
         var any = false
         for (raw in lines) {
             val line = raw.removeSuffix("\r")
             if (line.isEmpty()) {
-                if (any) yield(SseEvent(id, data.toString()))
-                data.clear(); any = false
+                if (any) yield(SseEvent(id, data.toString(), name))
+                data.clear(); any = false; name = "message"
                 continue
             }
             if (line.startsWith(":")) continue
@@ -41,9 +43,10 @@ object Sse {
             when (field) {
                 "data" -> { if (any) data.append('\n'); data.append(value); any = true }
                 "id" -> if ('\u0000' !in value) id = value
+                "event" -> name = value.ifEmpty { "message" }
             }
         }
-        if (any) yield(SseEvent(id, data.toString()))
+        if (any) yield(SseEvent(id, data.toString(), name))
     }
 }
 
@@ -149,6 +152,103 @@ class WorkspaceClient(val transport: Transport) {
     }
 
     /** src/lib/card-answer.ts: a card holding a request answers the engine; one without is marked answered and its reply sent as a message. */
+    /** `on`: true adds, false removes; the server answers how it reached the bot (shared/reactions.ts ReactionDelivery). */
+    suspend fun react(threadId: String, messageId: String, emoji: String, on: Boolean): String? =
+        (request("POST", "/api/threads/${enc(threadId)}/messages/${enc(messageId)}/reactions", buildJsonObject { put("emoji", emoji); put("on", on) }) as? JsonObject)?.str("delivery")
+
+    /** A null [messageId] unpins. A bot pins on its conversation, a room on itself. */
+    suspend fun pinMessage(botId: String?, roomId: String?, threadId: String, messageId: String?) {
+        val body = buildJsonObject { put("pinnedMessageId", messageId.orEmpty()) }
+        if (roomId != null) request("PATCH", "/api/groups/${enc(roomId)}", body)
+        else request("PATCH", "/api/bots/$botId/tasks/${enc(threadId)}", body)
+    }
+
+    suspend fun instances(): List<Instance> =
+        obj("GET", "/api/instances").arr("instances")?.mapNotNull { (it as? JsonObject)?.let(Instance::from) }.orEmpty()
+
+    /** The model for this conversation and, as the desktop picker saves it, the bot's own from now on. */
+    suspend fun setModel(botId: String, threadId: String, selection: ModelSelection) {
+        request("PATCH", "/api/bots/$botId/tasks/${enc(threadId)}", buildJsonObject {
+            put("modelSelection", buildJsonObject {
+                selection.instanceId?.let { put("instanceId", it) }; selection.model?.let { put("model", it) }; selection.effort?.let { put("effort", it) }
+            })
+            put("updateBotDefault", true)
+        })
+    }
+
+    suspend fun soul(botId: String): Soul {
+        val o = obj("GET", "/api/bots/$botId/soul")
+        return Soul(o.str("soul").orEmpty(), o.long("limit"))
+    }
+
+    suspend fun setSoul(botId: String, text: String) {
+        request("PATCH", "/api/bots/$botId/profile", buildJsonObject { put("soul", text) })
+    }
+
+    /** MEMORY.md first, then the topic notes, newest first (server/memory-store.ts memoryOverview). */
+    suspend fun memoryFiles(botId: String): List<String> {
+        val o = obj("GET", "/api/bots/$botId/memory")
+        return listOf("MEMORY.md") + o.arr("topics")?.mapNotNull { (it as? JsonObject)?.str("path") }.orEmpty()
+    }
+
+    /** The note's text and the hash a save must name, so a save never overwrites what the bot wrote meanwhile. */
+    suspend fun memoryFile(botId: String, path: String): Pair<String, String> {
+        val o = obj("GET", "/api/bots/$botId/memory/file?path=${enc(path)}")
+        return o.str("text").orEmpty() to o.str("hash").orEmpty()
+    }
+
+    suspend fun saveMemoryFile(botId: String, path: String, text: String, expectedHash: String): String {
+        val o = obj("PUT", "/api/bots/$botId/memory/file", buildJsonObject { put("path", path); put("text", text); put("expectedHash", expectedHash) })
+        return o.str("hash").orEmpty()
+    }
+
+    suspend fun deleteMemoryFile(botId: String, path: String) {
+        request("DELETE", "/api/bots/$botId/memory/file?path=${enc(path)}")
+    }
+
+    suspend fun skills(botId: String): List<Skill> =
+        obj("GET", "/api/bots/$botId/skills").arr("skills")?.mapNotNull { (it as? JsonObject)?.let(Skill::from) }.orEmpty()
+
+    suspend fun setSkillEnabled(botId: String, name: String, enabled: Boolean) {
+        request("PATCH", "/api/bots/$botId/skills/${enc(name)}", buildJsonObject { put("enabled", enabled) })
+    }
+
+    suspend fun skillText(botId: String, name: String): String = obj("GET", "/api/bots/$botId/skills/${enc(name)}").str("text").orEmpty()
+
+    /** Whether this workspace is a Cloud home, where a bot's computer is its own screen (src/mobile/PhoneBrowserTakeover.tsx). */
+    suspend fun cloudHome(): Boolean = obj("GET", "/api/config").bool("cloudHome") == true
+
+    /** `GET /api/bots/:id/browser/live`: the bot's browser as server-sent events until the stream ends or the caller cancels. */
+    fun browserLive(botId: String, width: Int, height: Int, resume: String?, threadId: String?): Flow<LiveEvent> = flow {
+        val query = buildList {
+            add("width=$width"); add("height=$height"); add("together=1")
+            if (!resume.isNullOrEmpty()) add("resume=${enc(resume)}")
+            if (threadId != null) add("threadId=${enc(threadId)}")
+        }.joinToString("&")
+        val reply = transport.call("GET", "/api/bots/$botId/browser/live?$query", mapOf("Accept" to "text/event-stream"), stream = true, timeoutMs = 30_000)
+        val unblock = currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { reply.close() }
+        try {
+            if (!reply.ok) {
+                val answer = reply.json() as? JsonObject
+                emit(LiveEvent.Failed(reply.status >= 500 || reply.status == 0, answer?.str("error") ?: "The workspace answered ${reply.status}", false))
+                return@flow
+            }
+            for (event in Sse.events(reply.body.bufferedReader().lineSequence())) {
+                if (!currentCoroutineContext().isActive) break
+                LiveEvent.parse(event.event, event.data)?.let { emit(it) }
+            }
+        } finally {
+            unblock?.dispose()
+            reply.close()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    suspend fun browserAction(botId: String, viewerId: String, body: JsonElement): JsonObject? {
+        val o = body as? JsonObject ?: return null
+        val sent = buildJsonObject { o.forEach { (k, v) -> put(k, v) }; put("viewerId", viewerId) }
+        return request("POST", "/api/bots/$botId/browser/action", sent, timeoutMs = 120_000) as? JsonObject
+    }
+
     suspend fun answerCard(botId: String, threadId: String, message: Message, reply: CardReply) {
         val card = message.card ?: return
         val requestId = card.str("requestId")

@@ -21,6 +21,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -34,12 +35,15 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import bot.dusk.nativeapp.R
 import bot.dusk.nativeapp.data.Appearance
+import bot.dusk.nativeapp.data.AppTheme
 import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.data.ThemeMode
 
 @Immutable
 data class DuskTokens(
-    val preset: Preset,
+    val theme: AppTheme,
+    val home: Preset,
+    val chat: Preset,
     val dark: Boolean,
     val black: Boolean,
     val userBubble: Color,
@@ -54,7 +58,7 @@ data class DuskTokens(
 )
 
 val LocalDusk = staticCompositionLocalOf {
-    DuskTokens(Preset.Amoled, true, true, Color.DarkGray, Color.White, Color.Black, Color.White, Color.Black, Color.White, Color.Black, true, false)
+    DuskTokens(AppTheme.Amoled, Preset.Amoled, Preset.Amoled, true, true, Color.DarkGray, Color.White, Color.Black, Color.White, Color.Black, Color.White, Color.Black, true, false)
 }
 
 /** The desktop's bot palette (src/lib/bot-colors), with its older names. */
@@ -119,39 +123,24 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         ThemeMode.Dark, ThemeMode.Black -> true
     }
-    val black = dark && skin == null && (appearance.mode == ThemeMode.Black || appearance.preset == Preset.Amoled && appearance.mode != ThemeMode.Dark)
-    val dynamic = appearance.materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    var scheme = when {
-        skin != null -> skin.scheme
-        dynamic -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        appearance.preset == Preset.Amoled -> if (dark) FallbackSchemes.warmDark else FallbackSchemes.warmLight
-        appearance.preset == Preset.Ink -> if (dark) FallbackSchemes.inkDark else FallbackSchemes.inkLight
-        else -> if (dark) FallbackSchemes.tonalDark else FallbackSchemes.tonalLight
-    }
-    if (skin == null && appearance.preset == Preset.Ink) scheme = ink(scheme, dark)
-    if (black) scheme = amoled(scheme)
+    val theme = appearance.theme
+    val black = dark && skin == null && (appearance.mode == ThemeMode.Black || theme == AppTheme.Amoled && appearance.mode != ThemeMode.Dark)
+    val dynamic = (appearance.materialYou || theme == AppTheme.System) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scheme = skin?.scheme ?: schemeFor(theme, dark, black, dynamic, context)
 
-    val tokens = when {
-        skin != null -> DuskTokens(appearance.preset, dark, false, skin.userBubble, skin.onUserBubble, scheme.surfaceContainer, scheme.onSurface,
-            scheme.surfaceContainer.copy(alpha = 0.72f), scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
-            appearance.haptics, appearance.reducedMotion)
-        appearance.preset == Preset.Ink -> DuskTokens(appearance.preset, dark, black,
-            if (dark) Color(0xFF2A2A2E) else Color(0xFF18181B), if (dark) Color(0xFFF4F4F5) else Color(0xFFFAFAFA),
-            when { black -> Color(0xFF161618); dark -> Color(0xFF1F1F23); else -> Color(0xFFF0F0F2) }, scheme.onSurface,
-            scheme.surface.copy(alpha = 0.78f), scheme.onSurface.copy(alpha = if (dark) 0.12f else 0.08f), Color.Black.copy(alpha = if (dark) 0.8f else 0.18f),
-            appearance.haptics, appearance.reducedMotion)
-        appearance.preset == Preset.Amoled -> DuskTokens(appearance.preset, dark, black,
-            if (dark) scheme.primaryContainer else scheme.primary, if (dark) scheme.onPrimaryContainer else scheme.onPrimary,
-            if (black) Color(0xFF141416) else scheme.surfaceContainerHigh, scheme.onSurface,
-            (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f),
-            scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
-            appearance.haptics, appearance.reducedMotion)
-        else -> DuskTokens(appearance.preset, dark, black,
-            scheme.primary, scheme.onPrimary, scheme.surfaceContainerHigh, scheme.onSurface,
-            (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f),
-            scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
-            appearance.haptics, appearance.reducedMotion)
+    val glassTint = when {
+        skin != null -> scheme.surfaceContainer.copy(alpha = 0.72f)
+        theme == AppTheme.Ink -> scheme.surface.copy(alpha = 0.78f)
+        else -> (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f)
     }
+    val bubbles = if (skin != null) Bubbles(skin.userBubble, skin.onUserBubble, scheme.surfaceContainer) else bubbles(appearance.chat, scheme, dark, black)
+    val (user, onUser, bot) = bubbles
+    val tokens = DuskTokens(
+        theme, appearance.home, appearance.chat, dark, black, user, onUser, bot, scheme.onSurface,
+        glassTint, scheme.onSurface.copy(alpha = if (dark) (if (theme == AppTheme.Ink) 0.12f else 0.10f) else (if (theme == AppTheme.Ink) 0.08f else 0.07f)),
+        Color.Black.copy(alpha = if (dark) 0.8f else if (theme == AppTheme.Ink) 0.18f else 0.28f),
+        appearance.haptics, appearance.reducedMotion,
+    )
 
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
@@ -170,6 +159,39 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
         MaterialTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
     }
 }
+
+/** A theme's colours for a mode; [dynamic]: from the wallpaper, Android 12 and later. */
+fun schemeFor(theme: AppTheme, dark: Boolean, black: Boolean, dynamic: Boolean, context: android.content.Context): ColorScheme {
+    var scheme = when {
+        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        theme == AppTheme.Amoled -> if (dark) FallbackSchemes.warmDark else FallbackSchemes.warmLight
+        theme == AppTheme.Ink -> if (dark) FallbackSchemes.inkDark else FallbackSchemes.inkLight
+        else -> if (dark) FallbackSchemes.tonalDark else FallbackSchemes.tonalLight
+    }
+    if (theme == AppTheme.Ink) scheme = ink(scheme, dark)
+    if (black) scheme = amoled(scheme)
+    return scheme
+}
+
+data class Bubbles(val user: Color, val onUser: Color, val bot: Color)
+
+/** Each conversation style's bubbles in the given colours; Tonal Expressive sets bot replies on the page instead. */
+fun bubbles(chat: Preset, scheme: ColorScheme, dark: Boolean, black: Boolean): Bubbles = when (chat) {
+    Preset.Ink -> Bubbles(
+        if (dark) Color(0xFF2A2A2E) else Color(0xFF18181B), if (dark) Color(0xFFF4F4F5) else Color(0xFFFAFAFA),
+        when { black -> Color(0xFF161618); dark -> Color(0xFF1F1F23); else -> Color(0xFFF0F0F2) },
+    )
+    Preset.Amoled -> {
+        val (user, onUser) = if (dark) amoledUserBubble(scheme) else scheme.primary to scheme.onPrimary
+        Bubbles(user, onUser, if (black) Color(0xFF141416) else scheme.surfaceContainerHigh)
+    }
+    Preset.Tonal -> Bubbles(scheme.primary, scheme.onPrimary, scheme.surfaceContainerHigh)
+}
+
+/** The person's bubble on dark AMOLED: the accent's container, unless a grey palette (Material You's monochrome) makes it near white. */
+private fun amoledUserBubble(scheme: ColorScheme): Pair<Color, Color> =
+    if (scheme.primaryContainer.luminance() > 0.45f) Color(0xFF2C2C31) to Color(0xFFF4F4F5)
+    else scheme.primaryContainer to scheme.onPrimaryContainer
 
 fun mix(top: Color, bottom: Color, amount: Float): Color = lerp(bottom, top, amount).copy(alpha = 1f).compositeOver(bottom)
 

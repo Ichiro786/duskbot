@@ -11,6 +11,7 @@ import bot.dusk.nativeapp.protocol.RelayGoneException
 import bot.dusk.nativeapp.protocol.Room
 import bot.dusk.nativeapp.protocol.Route
 import bot.dusk.nativeapp.protocol.WorkspaceClient
+import bot.dusk.nativeapp.protocol.arr
 import bot.dusk.nativeapp.protocol.str
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,8 +28,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 
 sealed interface Link {
@@ -392,6 +396,50 @@ class Workspace(
         val bot = client.patchBot(botId, patch) ?: return@act
         _state.update { s -> s.copy(bots = s.bots.map { if (it.id == botId) Bot.from(bot.raw, it) ?: it else it }) }
     }
+
+    private fun mapThread(thread: String, change: (List<Message>) -> List<Message>) = _state.update { s ->
+        s.copy(
+            bots = s.bots.map { if (it.threadId == thread && it.messages != null) it.copy(messages = change(it.messages!!)) else it },
+            rooms = s.rooms.map { if (it.threadId == thread && it.messages != null) it.copy(messages = change(it.messages!!)) else it },
+        )
+    }
+
+    /** Shows the person's reaction at once; the workspace's `message.patch` then settles it, and a refusal puts it back. */
+    fun react(threadId: String, message: Message, emoji: String) {
+        val on = emoji !in message.mine
+        fun toggled(m: Message): Message {
+            val kept = m.raw.arr("reactions")?.filterNot { (it as? JsonObject)?.let { r -> r.str("by") == "user" && r.str("emoji") == emoji } == true }.orEmpty()
+            val next = if (on) kept + buildJsonObject { put("emoji", emoji); put("by", "user"); put("at", System.currentTimeMillis()) } else kept
+            return Message.from(JsonObject(m.raw + ("reactions" to JsonArray(next)))) ?: m
+        }
+        mapThread(threadId) { list -> list.map { if (it.id == message.id) toggled(it) else it } }
+        scope.launch {
+            try { need().react(threadId, message.id, emoji, on) } catch (e: Exception) {
+                mapThread(threadId) { list -> list.map { if (it.id == message.id) message else it } }
+                report(e)
+            }
+        }
+    }
+
+    fun pin(botId: String?, roomId: String?, threadId: String, messageId: String?) {
+        fun with(raw: JsonObject) = JsonObject(raw + ("pinnedMessageId" to JsonPrimitive(messageId.orEmpty())))
+        _state.update { s ->
+            s.copy(
+                bots = s.bots.map { if (roomId == null && it.id == botId) it.copy(raw = with(it.raw)) else it },
+                rooms = s.rooms.map { if (it.id == roomId) it.copy(raw = with(it.raw)) else it },
+            )
+        }
+        act { it.pinMessage(botId, roomId, threadId, messageId) }
+    }
+
+    /** Removes the message and everything after it at once, as the workspace will; the next snapshot of the bot confirms it. */
+    fun truncate(botId: String, threadId: String, message: Message) {
+        mapThread(threadId) { list -> list.indexOfFirst { it.id == message.id }.let { at -> if (at >= 0) list.subList(0, at) else list } }
+        act { it.truncate(botId, threadId, message.id) }
+    }
+
+    /** Asks for the bot's last reply again: the person's last message, resent unchanged as an edit (src/components/ChatView.tsx). */
+    fun regenerate(botId: String, threadId: String, lastUser: Message) = act { it.edit(botId, threadId, lastUser.id, lastUser.text) }
 
     companion object {
         const val LOCAL = "local-"

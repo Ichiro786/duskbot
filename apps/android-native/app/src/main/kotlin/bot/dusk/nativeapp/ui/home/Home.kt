@@ -114,7 +114,7 @@ fun HomeScreen(
         TextButton(onClick = addPlace) { Text("Pair a workspace") }
     }
     val state by ws.state.collectAsStateWithLifecycle()
-    val preset = LocalDusk.current.preset
+    val preset = LocalDusk.current.home
     val haze = LocalHaze.current
     val pinned = state.bots.filter { it.pinned && !it.hidden }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }

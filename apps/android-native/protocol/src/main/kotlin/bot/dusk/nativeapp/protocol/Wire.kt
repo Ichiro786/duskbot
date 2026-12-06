@@ -38,6 +38,10 @@ data class Message(
     val raw: JsonObject,
 ) {
     val isUser get() = role == "user"
+    val reactions: List<Reaction> get() = raw.arr("reactions")?.mapNotNull { (it as? JsonObject)?.let(Reaction::from) }.orEmpty()
+
+    /** The person's own reactions; a bot's reactor key starts with `bot:` (shared/reactions.ts). */
+    val mine: Set<String> get() = reactions.filter { it.by == "user" }.mapTo(HashSet()) { it.emoji }
     val hidden get() = raw.bool("quietRun") == true || raw.bool("autoSummary") == true || kind == "digest" || raw.obj("routineStart") != null
 
     companion object {
@@ -60,6 +64,21 @@ data class Message(
         }
     }
 }
+
+data class Reaction(val emoji: String, val by: String, val name: String?) {
+    companion object {
+        /** Every reaction a client offers and the server accepts, in the order clients show them (shared/reactions.ts). */
+        val ALL = listOf("👍", "👎", "❤️", "😂", "🎉", "👀")
+        fun from(o: JsonObject): Reaction? {
+            val emoji = o.str("emoji") ?: return null
+            return Reaction(emoji, o.str("by").orEmpty(), o.str("name"))
+        }
+    }
+}
+
+/** Reactions grouped for display: each emoji once, with its count and whether the person is among them. */
+fun List<Reaction>.tally(): List<Triple<String, Int, Boolean>> =
+    groupBy { it.emoji }.map { (emoji, list) -> Triple(emoji, list.size, list.any { it.by == "user" }) }
 
 data class Task(
     val threadId: String,
@@ -111,6 +130,11 @@ data class Bot(
     val busy get() = task?.busy == true || task?.activity == "working"
     val waitingOnYou get() = task?.activity == "waiting-on-you"
     val updatedAt get() = tasks.maxOfOrNull { it.updatedAt } ?: (raw.long("createdAt") ?: 0)
+    val pinnedMessageId get() = raw.str("pinnedMessageId")?.takeIf { it.isNotEmpty() }
+
+    /** `computer`: auto, browser, vm, off and the like; `browser`: false when the bot has no browser at all. */
+    val computer get() = raw.str("computer") ?: "auto"
+    val hasBrowser get() = raw.bool("browser") != false
 
     companion object {
         fun from(o: JsonObject, previous: Bot? = null): Bot? {
@@ -166,6 +190,41 @@ data class Room(
         }
     }
 }
+
+val Room.pinnedMessageId get() = raw.str("pinnedMessageId")?.takeIf { it.isNotEmpty() }
+
+data class ModelOption(val id: String, val label: String, val provider: String?, val efforts: List<String>)
+
+/** An AI engine the workspace can run bots on (src/state/instance-info.ts), with the models it lists. */
+data class Instance(val id: String, val name: String, val kind: String, val available: Boolean, val reason: String?, val defaultModel: String?, val models: List<ModelOption>, val efforts: List<String>) {
+    companion object {
+        private fun strings(a: JsonArray?) = a?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        fun from(o: JsonObject): Instance? {
+            val id = o.str("instanceId") ?: return null
+            val models = o.obj("models")
+            val snapshot = o.obj("snapshot")
+            return Instance(
+                id, o.str("displayName") ?: id, o.str("driverKind").orEmpty(),
+                snapshot?.str("state") != "unavailable", snapshot?.str("reason"),
+                models?.str("default"),
+                models?.arr("options")?.mapNotNull { (it as? JsonObject)?.let { m ->
+                    m.str("id")?.let { mid -> ModelOption(mid, m.str("label") ?: mid, m.str("provider"), strings(m.arr("effortLevels"))) }
+                } }.orEmpty(),
+                strings(o.obj("capabilities")?.arr("effortLevels")),
+            )
+        }
+    }
+}
+
+/** A skill the bot can use (server/routes/bot-skills.ts). */
+data class Skill(val name: String, val description: String, val enabled: Boolean, val origin: String?) {
+    companion object {
+        fun from(o: JsonObject): Skill? = o.str("name")?.let { Skill(it, o.str("description").orEmpty(), o.bool("enabled") != false, o.str("origin")) }
+    }
+}
+
+/** The bot's standing instructions, its soul (GET /api/bots/:id/soul). */
+data class Soul(val text: String, val limit: Long?)
 
 data class Snapshot(val bots: List<Bot>, val rooms: List<Room>, val sections: List<String>, val cursor: String?)
 

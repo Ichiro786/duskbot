@@ -1,5 +1,14 @@
 package bot.dusk.nativeapp.ui.chat
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.toSize
+import bot.dusk.nativeapp.protocol.tally
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -385,13 +394,16 @@ fun Bubble(
     threadId: String,
     speaker: Triple<String, String?, String?>?,
     failed: Boolean,
-    onLong: (Message) -> Unit,
+    onLong: (Message, Rect) -> Unit,
     onOpenImage: (String) -> Unit,
     onDownload: (Message, FileRef) -> Unit,
     onRetry: (Message) -> Unit,
     onDiscard: (Message) -> Unit,
     highlighted: Boolean,
     revealFrom: Int? = null,
+    held: Boolean = false,
+    onReact: ((String) -> Unit)? = null,
+    places: MutableMap<String, Rect>? = null,
 ) {
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
@@ -414,35 +426,33 @@ fun Bubble(
         val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
         val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full
         if (full.isNotBlank()) {
-            val flat = dusk.preset == Preset.Tonal && !mine
-            val background = when {
-                highlighted -> scheme.tertiaryContainer
-                mine -> dusk.userBubble
-                flat -> Color.Transparent
-                else -> dusk.botBubble
-            }
-            val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> dusk.onUserBubble; else -> dusk.onBotBubble }
-            val ground by animateColorAsState(background, tween(360), label = "bubble")
             val sending by animateFloatAsState(if (pending && !failed) 1f else 0f, tween(240), label = "sending")
+            var bounds by remember { mutableStateOf(Rect.Zero) }
+            var pressed by remember { mutableStateOf(false) }
+            val sink by animateFloatAsState(if (pressed && !dusk.reducedMotion) 0.96f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "sink")
             Row(verticalAlignment = Alignment.Bottom) {
                 if (mine && sending > 0f) Icon(
                     Icons.Rounded.Schedule, "Sending…",
                     Modifier.padding(end = 6.dp, bottom = 6.dp).size(14.dp).graphicsLayer { alpha = sending * 0.7f }.testTag("bubble.sending"),
                     tint = scheme.onSurfaceVariant,
                 )
-                Box(
+                BubbleBody(
+                    text, mine, highlighted,
                     Modifier
-                        .widthIn(max = if (flat) 640.dp else 320.dp)
-                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp))
-                        .background(ground)
-                        .combinedClickable(onClick = {}, onLongClick = { onLong(message) })
-                        .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
-                ) {
-                    if (mine) Text(inline(text, ink), style = MaterialTheme.typography.bodyLarge, color = ink)
-                    else MarkdownText(text, ink)
-                }
+                        .onGloballyPositioned { bounds = Rect(it.positionInRoot(), it.size.toSize()); places?.put(message.id, bounds) }
+                        .graphicsLayer { scaleX = sink; scaleY = sink; alpha = if (held) 0f else 1f }
+                        .semantics { onLongClick("Message actions") { onLong(message, bounds); true } }
+                        .pointerInput(message.id) {
+                            detectTapGestures(
+                                onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                                onLongPress = { onLong(message, bounds) },
+                            )
+                        },
+                )
             }
         }
+        val tally = message.reactions.tally()
+        ReactionChips(tally, alignEnd = mine, enabled = onReact != null) { emoji -> onReact?.invoke(emoji) }
         if (pending && failed) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Not sent", style = MaterialTheme.typography.labelMedium, color = scheme.error)
             TextButton(onClick = { onRetry(message) }) { Text("Retry") }
@@ -450,6 +460,34 @@ fun Bubble(
         }
     }
 }
+
+/** A message's bubble in the conversation's style, so the hold menu can lift an exact copy of it. */
+@Composable
+fun BubbleBody(text: String, mine: Boolean, highlighted: Boolean, modifier: Modifier = Modifier) {
+    val dusk = LocalDusk.current
+    val scheme = MaterialTheme.colorScheme
+    val flat = dusk.chat == Preset.Tonal && !mine
+    val background = when {
+        highlighted -> scheme.tertiaryContainer
+        mine -> dusk.userBubble
+        flat -> Color.Transparent
+        else -> dusk.botBubble
+    }
+    val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> dusk.onUserBubble; else -> dusk.onBotBubble }
+    val ground by animateColorAsState(background, tween(360), label = "bubble")
+    Box(
+        modifier
+            .widthIn(max = if (flat) 640.dp else 320.dp)
+            .clip(BubbleShape(mine))
+            .background(ground)
+            .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
+    ) {
+        if (mine) Text(inline(text, ink), style = MaterialTheme.typography.bodyLarge, color = ink)
+        else MarkdownText(text, ink)
+    }
+}
+
+fun BubbleShape(mine: Boolean) = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp)
 
 @Composable
 fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> Unit = {}, modifier: Modifier = Modifier) {
@@ -459,7 +497,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
-                .background(if (dusk.preset == Preset.Tonal) Color.Transparent else dusk.botBubble)
+                .background(if (dusk.chat == Preset.Tonal) Color.Transparent else dusk.botBubble)
                 .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {

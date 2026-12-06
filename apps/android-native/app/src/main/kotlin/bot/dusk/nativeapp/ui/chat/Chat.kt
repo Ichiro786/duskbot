@@ -85,6 +85,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.material.icons.rounded.Image
+import bot.dusk.nativeapp.protocol.pinnedMessageId
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -226,7 +229,14 @@ private fun Conversation(
     val initial = remember(threadId, messages == null) { messages?.mapTo(HashSet()) { it.id } }
     val handoff = remember(threadId) { IntArray(1) }
     fun fresh(message: Message) = initial != null && message.id !in initial && (message.at <= 0L || message.at >= openedAt - 600_000)
-    var actions by remember { mutableStateOf<Message?>(null) }
+    var held by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
+    var selecting by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<Message?>(null) }
+    var focus by remember { mutableStateOf(focusMessage?.let { it to 0 }) }
+    val places = remember(threadId) { HashMap<String, Rect>() }
+    val roomId = if (bot == null) roomIdOf(state, threadId) else null
+    val pinnedId = bot?.pinnedMessageId ?: state.rooms.firstOrNull { it.id == roomId }?.pinnedMessageId
+    val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
     var viewing by remember { mutableStateOf<String?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
     var highlighted by remember { mutableStateOf<String?>(null) }
@@ -256,8 +266,8 @@ private fun Conversation(
             .distinctUntilChanged()
             .collect { (last, total) -> if (last != null && total > 0 && last >= total - 4 && canPage) ws.loadOlder(threadId) }
     }
-    LaunchedEffect(focusMessage, entries.size) {
-        val target = focusMessage ?: return@LaunchedEffect
+    LaunchedEffect(focus, entries.size) {
+        val target = focus?.first ?: return@LaunchedEffect
         val at = entries.indexOfFirst { entry -> entry.first.id == target || entry is Entry.Steps && entry.steps.any { it.id == target } }
         if (at >= 0) {
             list.scrollToItem(at + if (showLive) 1 else 0)
@@ -278,7 +288,7 @@ private fun Conversation(
                 state = list,
                 reverseLayout = true,
                 contentPadding = PaddingValues(
-                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp,
+                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp + if (pinnedId != null) 60.dp else 0.dp,
                     bottom = bottomPad,
                 ),
             ) {
@@ -298,25 +308,32 @@ private fun Conversation(
                     when {
                         entry is Entry.Steps -> StepsChip(entry.steps, running = working && entry === entries.firstOrNull())
                         message.card != null -> CardView(message, ws, bot?.id, threadId)
-                        else -> Bubble(
+                        else -> SwipeToReply(
+                            enabled = online && !message.id.startsWith(Workspace.LOCAL),
+                            mine = message.isUser,
+                            onReply = { composer.replyTo = message; composer.editing = null },
+                        ) { Bubble(
                             message, ws, bot?.id, threadId,
                             speaker = message.from?.let { speakers[it] },
                             failed = message.sendId != null && message.sendId in state.failedSends,
-                            onLong = { haptic(Haptic.LONG); actions = it },
+                            onLong = { m, at -> haptic(Haptic.LONG); held = m to at },
                             onOpenImage = { viewing = it },
                             onDownload = { m, file -> pending = Pending(m, file); save.launch(file.name) },
                             onRetry = { m -> ws.send(bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId, m.text, sendId = m.sendId ?: java.util.UUID.randomUUID().toString()) },
                             onDiscard = { m -> m.sendId?.let { ws.discardFailed(threadId, it) } },
                             highlighted = highlighted == message.id,
                             revealFrom = if (isNew && !message.isUser) takesOver else null,
-                        )
+                            held = held?.first?.id == message.id,
+                            onReact = if (online && !message.id.startsWith(Workspace.LOCAL)) { emoji -> haptic(Haptic.CONFIRM); ws.react(threadId, message, emoji) } else null,
+                            places = places,
+                        ) }
                     }
                     AnimatedVisibility(message == latestReply, enter = fadeIn(tween(280, delayMillis = 120)) + expandVertically(), exit = fadeOut(tween(120)) + shrinkVertically()) {
                         ReplyActions(
                             message, reader,
                             onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)); scope.launch { snackbar.showSnackbar("Copied") } },
                             onShare = { shareText(context, splitAttachments(message.text).text) },
-                            onMore = { actions = message },
+                            onMore = { held = message to (places[message.id] ?: Rect.Zero) },
                         )
                     }
                     }
@@ -329,8 +346,15 @@ private fun Conversation(
         }
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-            ChatBar(LocalDusk.current.preset, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            ChatBar(LocalDusk.current.chat, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
+            AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+                PinnedBar(
+                    pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",
+                    onOpen = { pinnedId?.let { id -> focus = id to (focus?.second ?: 0) + 1 } },
+                    onUnpin = if (online) { { haptic(Haptic.TAP); ws.pin(bot?.id, roomId, threadId, null) } } else null,
+                )
+            }
         }
 
         val away by remember { derivedStateOf { list.firstVisibleItemIndex > 3 } }
@@ -349,18 +373,77 @@ private fun Conversation(
             )
         }
 
+        held?.let { (message, at) ->
+            val split = remember(message.text) { splitAttachments(message.text) }
+            val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
+            val local = message.id.startsWith(Workspace.LOCAL)
+            val lastBotText = remember(messages) { messages?.lastOrNull { !it.isUser && it.kind == "text" && it.text.isNotBlank() }?.id }
+            val acts = actsFor(message, split.text, botChat = bot != null, lastBotText = lastBotText, busy = working, pinnedId = pinnedId, online = online)
+            fun copy(text: String, what: String) { clipboard.setText(AnnotatedString(text)); scope.launch { snackbar.showSnackbar("$what copied") } }
+            fun run(act: Act) {
+                when (act) {
+                    Act.Reply -> { composer.replyTo = message; composer.editing = null }
+                    Act.Copy -> copy(split.text, "Message")
+                    Act.Select -> selecting = full
+                    Act.Share -> shareText(context, split.text)
+                    Act.ReadAloud -> reader.toggle(message)
+                    Act.Regenerate -> if (bot != null) lastUserBefore(messages.orEmpty(), message)?.let { ws.regenerate(bot.id, threadId, it) }
+                    Act.Edit -> composer.startEdit(message)
+                    Act.DeleteDown -> deleting = message
+                    Act.Pin -> { ws.pin(bot?.id, roomId, threadId, message.id); scope.launch { snackbar.showSnackbar("Pinned") } }
+                    Act.Unpin -> ws.pin(bot?.id, roomId, threadId, null)
+                    Act.Report -> {
+                        val (to, subject, body) = reportMail(message, split.text)
+                        val uri = Uri.parse("mailto:$to?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
+                        runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, uri)) }.onFailure { scope.launch { snackbar.showSnackbar("No email app to send the report") } }
+                    }
+                }
+            }
+            val links = remember(full) { linksIn(full) }
+            val code = remember(full) { codeIn(full) }
+            val contextual = buildList {
+                links.take(3).forEach { link ->
+                    val host = Uri.parse(link).host?.removePrefix("www.") ?: "link"
+                    add(MenuItem("Open $host", MenuIcons.open, "link.open") { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link))) } })
+                }
+                if (links.size == 1) {
+                    add(MenuItem("Copy link", MenuIcons.link, "link.copy") { copy(links[0], "Link") })
+                    add(MenuItem("Share link", Icons.Rounded.Share, "link.share") { shareText(context, links[0]) })
+                } else if (links.size > 1) add(MenuItem("Copy links", MenuIcons.link, "link.copy") { copy(links.joinToString("\n"), "Links") })
+                if (code.isNotEmpty()) add(MenuItem(if (code.size == 1) "Copy code" else "Copy all code", MenuIcons.code, "code.copy") { copy(code.joinToString("\n\n"), "Code") })
+                split.images.take(2).forEach { image -> add(MenuItem("Open image", Icons.Rounded.Image, "image.open") { viewing = image.path }) }
+                if (!local) split.files.take(3).forEach { file -> add(MenuItem("Save ${file.name}", MenuIcons.save, "file.save") { pending = Pending(message, file); save.launch(file.name) }) }
+            }
+            val reading = reader.speaking == message.id
+            fun item(act: Act) = MenuItem(if (act == Act.ReadAloud && reading) "Stop reading" else act.label, act.icon(reading), act.name, act == Act.DeleteDown || act == Act.Report) { run(act) }
+            MessageMenu(
+                Held(message.id, at),
+                mine = message.isUser,
+                reactions = if (online && !local) message.mine else null,
+                groups = listOf(contextual, acts.filter { it != Act.DeleteDown && it != Act.Report }.map(::item), acts.filter { it == Act.DeleteDown || it == Act.Report }.map(::item)),
+                onReact = { emoji -> ws.react(threadId, message, emoji) },
+                onDismiss = { held = null },
+            ) {
+                if (full.isNotBlank()) BubbleBody(full, message.isUser, false)
+                else FileChip(split.files.firstOrNull()?.name ?: split.images.firstOrNull()?.name ?: "Attachment", null)
+            }
+        }
+
         viewing?.let { path -> ImageViewer(ws, path) { viewing = null } }
+        selecting?.let { text -> SelectTextPage(text) { selecting = null } }
     }
 
-    actions?.let { message ->
-        MessageActions(
-            message,
-            canEdit = bot != null && message.isUser && !message.id.startsWith(Workspace.LOCAL),
-            onDismiss = { actions = null },
-            onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)) },
-            onReply = { composer.replyTo = message; composer.editing = null },
-            onEdit = { composer.startEdit(message) },
-            onShare = { shareText(context, splitAttachments(message.text).text) },
+    deleting?.let { message ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete from here down?") },
+            text = { Text("This message and everything after it leave the chat, and the bot won't see them when it next replies.") },
+            confirmButton = {
+                TextButton(onClick = { bot?.let { ws.truncate(it.id, threadId, message) }; haptic(Haptic.CONFIRM); deleting = null }, modifier = Modifier.testTag("delete.confirm")) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
     }
 
@@ -382,39 +465,6 @@ private fun shareText(context: android.content.Context, text: String) {
 }
 
 private fun roomIdOf(state: WorkspaceState, threadId: String) = state.rooms.firstOrNull { it.threadId == threadId }?.id
-
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-@Composable
-private fun MessageActions(
-    message: Message,
-    canEdit: Boolean,
-    onDismiss: () -> Unit,
-    onCopy: () -> Unit,
-    onReply: () -> Unit,
-    onEdit: () -> Unit,
-    onShare: () -> Unit,
-) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text(preview(message), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            SheetItem(Icons.AutoMirrored.Rounded.Reply, "Reply") { onReply(); onDismiss() }
-            SheetItem(Icons.Rounded.ContentCopy, "Copy text") { onCopy(); onDismiss() }
-            if (canEdit) SheetItem(Icons.Rounded.Edit, "Edit and resend") { onEdit(); onDismiss() }
-            SheetItem(Icons.Rounded.Share, "Share") { onShare(); onDismiss() }
-            Text(whenText(message.at).let { if (it.isEmpty()) "" else if (message.isUser) "Sent $it" else "Received $it" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-        }
-    }
-}
-
-@Composable
-private fun SheetItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(label) },
-        leadingContent = { Icon(icon, null) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-    )
-}
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable

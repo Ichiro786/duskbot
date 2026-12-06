@@ -12,12 +12,21 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
+/** A design family. It names the app's colours (theme), the home screen's layout and the conversation's layout, each set on its own. */
 enum class Preset(val label: String) { Amoled("AMOLED Pixel"), Tonal("Tonal Expressive"), Ink("Quiet Ink") }
+
+/** The app's colours: one of the three families, or the phone's own (Material You on Android 12+, the system's light or dark). */
+enum class AppTheme(val label: String, val family: Preset) {
+    Amoled("AMOLED Pixel", Preset.Amoled), Tonal("Tonal Expressive", Preset.Tonal), Ink("Quiet Ink", Preset.Ink), System("System", Preset.Tonal);
+    companion object { fun of(preset: Preset) = entries.first { it.family == preset && it != System } }
+}
 
 enum class ThemeMode(val label: String) { System("System"), Light("Light"), Dark("Dark"), Black("Black") }
 
 data class Appearance(
-    val preset: Preset = Preset.Amoled,
+    val theme: AppTheme = AppTheme.Amoled,
+    val home: Preset = Preset.Amoled,
+    val chat: Preset = Preset.Amoled,
     val mode: ThemeMode = ThemeMode.Black,
     val materialYou: Boolean = true,
     val skin: String? = null,
@@ -28,34 +37,46 @@ data class Appearance(
 
 private val Context.store: DataStore<Preferences> by preferencesDataStore("settings")
 
+private object K {
+    /** One key held all three choices before they split; it stays as each one's fallback, so an update keeps the look. */
+    val preset = stringPreferencesKey("appearance.preset")
+    val theme = stringPreferencesKey("appearance.theme")
+    val home = stringPreferencesKey("appearance.home")
+    val chat = stringPreferencesKey("appearance.chat")
+    val mode = stringPreferencesKey("appearance.mode")
+    val materialYou = booleanPreferencesKey("appearance.materialYou")
+    val skin = stringPreferencesKey("appearance.skin")
+    val textScale = floatPreferencesKey("appearance.textScale")
+    val haptics = booleanPreferencesKey("appearance.haptics")
+    val reducedMotion = booleanPreferencesKey("appearance.reducedMotion")
+    val notifyAsked = booleanPreferencesKey("notifications.asked")
+    fun draft(thread: String) = stringPreferencesKey("draft.$thread")
+}
+
+internal fun readAppearance(p: Preferences): Appearance {
+    val defaults = Appearance()
+    val before = p[K.preset]?.let { v -> Preset.entries.firstOrNull { it.name == v } }
+    fun style(key: Preferences.Key<String>) = p[key]?.let { v -> Preset.entries.firstOrNull { it.name == v } }
+    return Appearance(
+        theme = p[K.theme]?.let { v -> AppTheme.entries.firstOrNull { it.name == v } } ?: before?.let(AppTheme::of) ?: defaults.theme,
+        home = style(K.home) ?: before ?: defaults.home,
+        chat = style(K.chat) ?: before ?: defaults.chat,
+        mode = p[K.mode]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: defaults.mode,
+        materialYou = p[K.materialYou] ?: defaults.materialYou,
+        skin = p[K.skin]?.takeIf { it.isNotEmpty() },
+        textScale = p[K.textScale] ?: defaults.textScale,
+        haptics = p[K.haptics] ?: defaults.haptics,
+        reducedMotion = p[K.reducedMotion] ?: defaults.reducedMotion,
+    )
+}
+
 /** Appearance and drafts. Only keys the user sets are written, so a new version's defaults never overwrite a choice. */
 class Settings(private val context: Context) {
-    private object K {
-        val preset = stringPreferencesKey("appearance.preset")
-        val mode = stringPreferencesKey("appearance.mode")
-        val materialYou = booleanPreferencesKey("appearance.materialYou")
-        val skin = stringPreferencesKey("appearance.skin")
-        val textScale = floatPreferencesKey("appearance.textScale")
-        val haptics = booleanPreferencesKey("appearance.haptics")
-        val reducedMotion = booleanPreferencesKey("appearance.reducedMotion")
-        val notifyAsked = booleanPreferencesKey("notifications.asked")
-        fun draft(thread: String) = stringPreferencesKey("draft.$thread")
-    }
+    val appearance: Flow<Appearance> = context.store.data.map(::readAppearance)
 
-    val appearance: Flow<Appearance> = context.store.data.map { p ->
-        val defaults = Appearance()
-        Appearance(
-            preset = p[K.preset]?.let { v -> Preset.entries.firstOrNull { it.name == v } } ?: defaults.preset,
-            mode = p[K.mode]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: defaults.mode,
-            materialYou = p[K.materialYou] ?: defaults.materialYou,
-            skin = p[K.skin]?.takeIf { it.isNotEmpty() },
-            textScale = p[K.textScale] ?: defaults.textScale,
-            haptics = p[K.haptics] ?: defaults.haptics,
-            reducedMotion = p[K.reducedMotion] ?: defaults.reducedMotion,
-        )
-    }
-
-    suspend fun setPreset(value: Preset) = context.store.edit { it[K.preset] = value.name }
+    suspend fun setTheme(value: AppTheme) = context.store.edit { it[K.theme] = value.name }
+    suspend fun setHome(value: Preset) = context.store.edit { it[K.home] = value.name }
+    suspend fun setChat(value: Preset) = context.store.edit { it[K.chat] = value.name }
     suspend fun setMode(value: ThemeMode) = context.store.edit { it[K.mode] = value.name }
     suspend fun setMaterialYou(value: Boolean) = context.store.edit { it[K.materialYou] = value }
     suspend fun setSkin(value: String?) = context.store.edit { it[K.skin] = value.orEmpty() }

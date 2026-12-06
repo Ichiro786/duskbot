@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
@@ -52,13 +55,17 @@ class JourneyTest {
         rule.waitForIdle()
     }
 
-    private fun usePreset(preset: String) {
+    /** Sets the theme, home style and conversation style to one family, each with its own control. */
+    private fun usePreset(preset: String, home: String = preset, chat: String = preset) {
         tag("home.settings").performClick()
         await("settings")
         rule.onNode(hasText("Appearance")).performClick()
         await("appearance")
-        tag("preset.$preset").performClick()
+        tag("theme.$preset").performScrollTo().performClick()
+        tag("homestyle.$home").performScrollTo().performClick()
+        tag("chatstyle.$chat").performScrollTo().performClick()
         rule.waitForIdle()
+        tag("mode.Light").performScrollTo()
     }
 
     private fun useMode(mode: String) {
@@ -66,7 +73,7 @@ class JourneyTest {
         await("settings")
         rule.onNode(hasText("Appearance")).performClick()
         await("appearance")
-        tag("mode.$mode").performClick()
+        tag("mode.$mode").performScrollTo().performClick()
         rule.waitForIdle()
         back(); back()
         await("home")
@@ -113,6 +120,14 @@ class JourneyTest {
         assertTrue("the send failed", rule.onAllNodes(hasText("Not sent")).fetchSemanticsNodes().isEmpty())
         saveShot("04-chat-sent-amoled")
         Espresso.closeSoftKeyboard()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("bubble.bot").onFirst().performTouchInput { longClick(androidx.compose.ui.geometry.Offset(left + 90f, bottom - 60f)) }
+        await("menu.actions")
+        Thread.sleep(600)
+        saveShot("17-hold-menu-amoled")
+        tag("react.2").performClick()
+        rule.waitUntil(15_000) { !has("menu") && has("reaction.chip") }
+        saveShot("18-reaction-amoled")
         tag("chat.header").performClick()
         await("profile")
         saveShot("11-profile")
@@ -179,5 +194,16 @@ class JourneyTest {
         await("home")
 
         useMode("Black")
+        usePreset("Amoled", home = "Tonal", chat = "Ink")
+        back(); back()
+        await("home")
+        await("home.pinned")
+        saveShot("19-home-tonal-on-amoled")
+        openBot("Rivet")
+        saveShot("20-chat-ink-on-amoled")
+        back()
+        await("home")
+        usePreset("Amoled")
+        back(); back()
     }
 }
