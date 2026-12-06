@@ -1,0 +1,84 @@
+// An isolated workspace for the native app's interop tests (docs/verification/README.md): a fake-engine harness, a
+// local link service with the workspace's phone hub, and a companion sidecar. Writes what a phone needs to pair to
+// the file given, then serves until stopped.
+//   node --experimental-strip-types apps/android-native/tools/phone-fixture.ts <out.json>
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createMobileSessions } from "../../companion/src/mobile.ts";
+import { createProxyHandler } from "../../companion/src/proxy.ts";
+import { sha256hex, x25519Pair } from "../../../electron/vps-link-protocol.mjs";
+import { createPhoneHub, harnessSync } from "../../link-service/agent.mjs";
+import { createLinkService } from "../../link-service/src/app.mjs";
+
+const out = process.argv[2];
+if (!out) throw new Error("usage: phone-fixture.ts <out.json>");
+const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const cleanups: Array<() => unknown> = [];
+const stop = async () => { for (const cleanup of cleanups.reverse()) { try { await cleanup(); } catch { /* best effort */ } } process.exit(0); };
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+
+const child = spawn(process.execPath, ["--experimental-strip-types", "scripts/control-dusk.ts", "launch"], { stdio: ["ignore", "pipe", "inherit"] });
+cleanups.push(() => child.kill("SIGINT"));
+const harness = await new Promise<string>((resolve, reject) => {
+  let text = "";
+  child.stdout.on("data", (chunk: Buffer) => {
+    text += chunk.toString();
+    const match = /"url":\s*"(http:\/\/127\.0\.0\.1:\d+)"/.exec(text);
+    if (match) resolve(match[1]);
+  });
+  child.once("exit", (code) => reject(new Error(`fixture exited ${code}`)));
+});
+const owner = async (method: string, path: string, body?: unknown) => {
+  const response = await fetch(`${harness}${path}`, { method, headers: body === undefined ? {} : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: response.status, body: await response.json().catch(() => null) as any };
+};
+
+const dir = mkdtempSync(join(tmpdir(), "dusk-native-fixture-"));
+cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+const service = createLinkService({ base: "http://link.test", dataDir: join(dir, "link"), scriptPath: "apps/link-service/install.sh", agentPath: "apps/link-service/agent.mjs", trustProxy: false });
+const relayServer = createServer((req, res) => void service.handler(req, res));
+const relayBase = `http://127.0.0.1:${await listen(relayServer)}`;
+cleanups.push(() => { relayServer.closeAllConnections(); relayServer.close(); service.close(); });
+const tunnel = "nativetest", vpsToken = randomBytes(32).toString("base64url");
+service.store.tunnels.set(tunnel, { id: tunnel, createdAt: Date.now(), vpsVerifier: sha256hex(vpsToken), appVerifier: sha256hex(randomBytes(32).toString("base64url")), seenAt: null });
+const port = Number(new URL(harness).port);
+const hub = createPhoneHub({ base: relayBase, id: tunnel, token: vpsToken, keys: x25519Pair(), server: { host: "127.0.0.1", port }, sync: harnessSync({ host: "127.0.0.1", port }), log: () => {} });
+void hub.run();
+cleanups.push(() => hub.stop());
+
+const mobile = createMobileSessions({ file: join(dir, "mobile-sessions.json") });
+const proxy = createProxyHandler({ harnessPort: port, mobile, authenticate: () => null, redeem: () => ({ error: "no companion pairing here" }), serverName: () => "Test Mac" });
+const companionServer = createServer(proxy);
+companionServer.on("upgrade", proxy.upgrade);
+const companion = `http://127.0.0.1:${await listen(companionServer)}`;
+cleanups.push(() => { companionServer.closeAllConnections(); companionServer.close(); });
+
+const bot = await owner("POST", "/api/bots", { name: "Rivet", color: "orange" });
+const botId = bot.body?.bot?.id;
+if (typeof botId !== "string") throw new Error(`no bot: ${bot.status}`);
+
+async function pairing(body: unknown, wantRelay: boolean) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const answer = await owner("POST", "/api/mobile/pairing", body);
+    if (answer.status === 200 && (!wantRelay || answer.body.payload.via.some((one: { kind: string }) => one.kind === "relay"))) return answer.body;
+    await sleep(300);
+  }
+  throw new Error("no pairing");
+}
+const relayPairing = await pairing({}, true);
+const companionPairing = await pairing({ companion: [{ url: companion, kind: "lan", priority: 30 }] }, false);
+
+writeFileSync(out, JSON.stringify({
+  harness, relayBase, companion, botId,
+  relay: { link: relayPairing.link, code: relayPairing.code ?? null },
+  companionLink: companionPairing.link,
+}, null, 2));
+console.log(`phone fixture ready: ${out}`);
+await new Promise(() => {});
