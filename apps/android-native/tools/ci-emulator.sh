@@ -16,8 +16,17 @@ from=""
 if [ -n "$baseline" ] && [ -f "$baseline/app-debug.apk" ] && [ -s "$upgrade_link" ]; then
   adb install -g "$baseline/app-debug.apk" > "$out/upgrade.txt" 2>&1
   from=$(adb shell dumpsys package "$pkg" | grep -m1 versionName | sed 's/.*versionName=//' | tr -d '\r ')
-  adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$upgrade_link")' $pkg" > /dev/null
-  sleep 30
+  paired=""
+  for attempt in 1 2; do
+    adb shell "am start -W -a android.intent.action.VIEW -d '$(cat "$upgrade_link")' $pkg" > /dev/null
+    for _ in $(seq 1 45); do
+      if adb shell run-as "$pkg" ls no_backup/vault.bin > /dev/null 2>&1; then paired=yes; break 2; fi
+      sleep 2
+    done
+    adb shell am force-stop "$pkg"
+  done
+  [ -n "$paired" ] || { echo "the last release, $from, never saved a pairing" | tee -a "$out/upgrade.txt" "$out/instrument.txt"; exit 1; }
+  sleep 5
   adb shell am force-stop "$pkg"
   echo "the last release, $from, paired; installing this build over it" >> "$out/upgrade.txt"
 fi
