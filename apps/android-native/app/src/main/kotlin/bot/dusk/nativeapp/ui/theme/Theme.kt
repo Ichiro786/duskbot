@@ -4,7 +4,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -155,13 +155,11 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
         LocalDusk provides tokens,
         LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
     ) {
-        MaterialExpressiveTheme(
-            colorScheme = scheme,
-            typography = DuskType.typography,
-            shapes = DuskShapes,
-            motionScheme = if (appearance.reducedMotion) MotionScheme.standard() else MotionScheme.expressive(),
-            content = content,
-        )
+        if (appearance.reducedMotion) {
+            MaterialTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
+        } else {
+            MaterialExpressiveTheme(colorScheme = scheme, typography = DuskType.typography, shapes = DuskShapes, content = content)
+        }
     }
 }
 

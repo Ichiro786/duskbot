@@ -21,6 +21,7 @@ import bot.dusk.nativeapp.protocol.Pairing
 import bot.dusk.nativeapp.protocol.Route
 import bot.dusk.nativeapp.protocol.Scanned
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,6 +38,7 @@ sealed interface PairState {
 
 data class OpenTarget(val botId: String?, val roomId: String?, val threadId: String?)
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AppModel(application: Application) : AndroidViewModel(application) {
     private val vault = Vault(application)
     val settings = Settings(application)
@@ -54,8 +56,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var pairing: Job? = null
     private val attemptKeys = mutableMapOf<String, bot.dusk.nativeapp.protocol.RelaySecrets>()
 
-    private val _open = MutableSharedFlow<OpenTarget>(extraBufferCapacity = 4)
+    private val _open = MutableSharedFlow<OpenTarget>(replay = 1, extraBufferCapacity = 4)
     val open = _open.asSharedFlow()
+
+    private val _shared = MutableStateFlow<String?>(null)
+    val shared: StateFlow<String?> = _shared
+
+    fun share(text: String) { _shared.value = text.take(20_000) }
+    fun takeShared(): String? = _shared.value.also { _shared.value = null }
+    fun opened() { _open.resetReplayCache() }
 
     init {
         viewModelScope.launch {
