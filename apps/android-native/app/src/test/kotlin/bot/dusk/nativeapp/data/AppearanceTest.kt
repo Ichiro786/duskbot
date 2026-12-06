@@ -15,12 +15,9 @@ class AppearanceTest {
     }
 
     @Test
-    fun choosingAPresetBringsItsMode() {
-        val fresh = Appearance()
-        assertEquals(ThemeMode.System, fresh.modeFor(Preset.Tonal))
-        assertEquals(ThemeMode.System, fresh.modeFor(Preset.Ink))
-        assertEquals(ThemeMode.Black, fresh.copy(preset = Preset.Tonal, mode = ThemeMode.System).modeFor(Preset.Amoled))
-        assertEquals(ThemeMode.Light, fresh.copy(mode = ThemeMode.Light).modeFor(Preset.Tonal))
-        assertEquals(ThemeMode.Dark, fresh.copy(preset = Preset.Tonal, mode = ThemeMode.Dark).modeFor(Preset.Amoled))
+    fun presetAndModeAreIndependent() {
+        val tonalBlack = Appearance().copy(preset = Preset.Tonal)
+        assertEquals(ThemeMode.Black, tonalBlack.mode)
+        assertEquals(Preset.Amoled, Appearance().copy(mode = ThemeMode.Light).preset)
     }
 }

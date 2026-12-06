@@ -24,14 +24,7 @@ data class Appearance(
     val textScale: Float = 1f,
     val haptics: Boolean = true,
     val reducedMotion: Boolean = false,
-) {
-    /** Black belongs to AMOLED Pixel and System to the other presets; a Light or Dark the person picked stays. */
-    fun modeFor(next: Preset): ThemeMode = when {
-        next == Preset.Amoled && mode == ThemeMode.System -> ThemeMode.Black
-        next != Preset.Amoled && mode == ThemeMode.Black -> ThemeMode.System
-        else -> mode
-    }
-}
+)
 
 private val Context.store: DataStore<Preferences> by preferencesDataStore("settings")
 
@@ -62,11 +55,7 @@ class Settings(private val context: Context) {
         )
     }
 
-    suspend fun setPreset(value: Preset, current: Appearance) = context.store.edit {
-        it[K.preset] = value.name
-        val mode = current.modeFor(value)
-        if (mode != current.mode) it[K.mode] = mode.name
-    }
+    suspend fun setPreset(value: Preset) = context.store.edit { it[K.preset] = value.name }
     suspend fun setMode(value: ThemeMode) = context.store.edit { it[K.mode] = value.name }
     suspend fun setMaterialYou(value: Boolean) = context.store.edit { it[K.materialYou] = value }
     suspend fun setSkin(value: String?) = context.store.edit { it[K.skin] = value.orEmpty() }

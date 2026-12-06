@@ -151,10 +151,10 @@ class JourneyTest {
         back()
         await("home")
 
-        useMode("Dark")
-        saveShot("13-home-tonal-dark")
+        useMode("Black")
+        saveShot("13-home-tonal-black")
         openBot("Rivet")
-        saveShot("14-chat-tonal-dark")
+        saveShot("14-chat-tonal-black")
         back()
         await("home")
 
@@ -168,8 +168,15 @@ class JourneyTest {
         await("home")
 
         usePreset("Amoled")
-        tag("mode.Black").performClick()
+        tag("mode.Light").performClick()
         back(); back()
         await("home")
+        saveShot("15-home-amoled-light")
+        openBot("Rivet")
+        saveShot("16-chat-amoled-light")
+        back()
+        await("home")
+
+        useMode("Black")
     }
 }

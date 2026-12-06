@@ -140,13 +140,18 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
     val s = model.settings
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("appearance")) {
         GlassTopBar("Appearance", onBack)
-        SectionLabel("Style")
+        SectionLabel("Layout and style")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Preset.entries.forEach { preset ->
-                PresetCard(preset, preset == a.preset, Modifier.weight(1f)) { scope.launch { s.setPreset(preset, a) } }
+                PresetCard(preset, preset == a.preset, Modifier.weight(1f)) { scope.launch { s.setPreset(preset) } }
             }
         }
-        SectionLabel("Theme")
+        SectionLabel("Colours")
+        Text(
+            "Every style works in each of these. Black is true AMOLED black.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+        )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             ThemeMode.entries.forEachIndexed { index, mode ->
                 SegmentedButton(a.mode == mode, { scope.launch { s.setMode(mode) } }, SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size), modifier = Modifier.testTag("mode.${mode.name}")) { Text(mode.label) }
