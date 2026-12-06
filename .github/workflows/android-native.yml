@@ -50,6 +50,13 @@ jobs:
       - name: Lint
         if: always()
         run: ./gradlew --no-daemon --console=plain :app:lintDebug > lint.log 2>&1 || { tail -60 lint.log; python3 tools/ci-annotate.py "lint" lint.log app/build/reports; exit 1; }
+      - name: Signed with the shared debug key
+        run: |
+          want=$(keytool -list -v -keystore app/debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          got=$("$signer" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          echo "APK certificate $got"
+          [ -n "$want" ] && [ "$got" = "$want" ] || { echo "::error::The debug APK is not signed with app/debug.keystore, so it would not install over earlier builds"; exit 1; }
       - name: Collect apks
         run: |
           mkdir -p "$RUNNER_TEMP/apk"

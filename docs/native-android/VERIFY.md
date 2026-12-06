@@ -6,6 +6,9 @@
    the `duskbot-native-debug-apk` artifact. It holds `app-debug.apk` and the test APK.
 2. Install with `adb install -r app-debug.apk`, or open the APK on the phone. The app is **dusk native**
    (`bot.dusk.nativeapp.debug`). It installs next to the existing dusk bot app and does not replace it.
+3. Later builds install over it and keep your pairing: every debug build is signed with the shared key in
+   `app/debug.keystore`, and CI fails a build that isn't. Builds from before that key existed were each signed with a
+   key of their own, so a phone holding one of those must uninstall it once first.
 
 Build it yourself instead with JDK 17 and the Android SDK (platform 36):
 
