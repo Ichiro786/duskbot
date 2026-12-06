@@ -5,8 +5,6 @@ import bot.dusk.nativeapp.protocol.Outgoing
 import bot.dusk.nativeapp.protocol.Place
 import bot.dusk.nativeapp.protocol.Snapshot
 import bot.dusk.nativeapp.protocol.WireJson
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +20,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -43,60 +46,91 @@ private class FakeCloud {
     val posts = Collections.synchronizedList(mutableListOf<String>())
     val loseFirstAnswer = Collections.synchronizedSet(mutableSetOf<String>())
     private val closing = CountDownLatch(1)
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-        executor = Executors.newCachedThreadPool()
-        createContext("/") { handle(it) }
-        start()
-    }
-    val origin get() = "http://127.0.0.1:${server.address.port}"
+    private val pool = Executors.newCachedThreadPool()
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val origin get() = "http://127.0.0.1:${server.localPort}"
 
-    private fun HttpExchange.answer(status: Int, body: String, vararg headers: Pair<String, String>) {
-        headers.forEach { (k, v) -> responseHeaders.add(k, v) }
+    init {
+        pool.execute {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                pool.execute { socket.use { runCatching { serve(it) } } }
+            }
+        }
+    }
+
+    private class Request(val method: String, val path: String, val headers: Map<String, String>, val body: String)
+
+    private fun read(input: InputStream): Request? {
+        fun line(): String? {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val b = input.read()
+                if (b < 0) return if (out.size() == 0) null else out.toString(Charsets.UTF_8.name())
+                if (b == '\n'.code) return out.toString(Charsets.UTF_8.name()).removeSuffix("\r")
+                out.write(b)
+            }
+        }
+        val start = line() ?: return null
+        val (method, target) = start.split(" ").let { it[0] to it[1] }
+        val headers = generateSequence { line()?.takeIf { it.isNotEmpty() } }
+            .associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
+        val length = headers["content-length"]?.toIntOrNull() ?: 0
+        val body = ByteArray(length).also { var at = 0; while (at < length) { val n = input.read(it, at, length - at); if (n < 0) break; at += n } }
+        return Request(method, target.substringBefore('?'), headers, String(body))
+    }
+
+    private fun OutputStream.answer(status: Int, body: String, vararg headers: Pair<String, String>) {
         val bytes = body.toByteArray()
-        sendResponseHeaders(status, bytes.size.toLong())
-        responseBody.use { it.write(bytes) }
+        val head = buildString {
+            append("HTTP/1.1 $status X\r\n")
+            headers.forEach { (k, v) -> append("$k: $v\r\n") }
+            append("Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+        }
+        write(head.toByteArray())
+        write(bytes)
+        flush()
     }
 
-    private fun handle(x: HttpExchange) {
+    private fun serve(socket: Socket) {
+        val x = read(socket.getInputStream()) ?: return
+        val out = socket.getOutputStream()
         requests.incrementAndGet()
-        val path = x.requestURI.path
-        val json = "content-type" to "application/json"
+        val json = "Content-Type" to "application/json"
         when {
-            x.requestHeaders.getFirst("Authorization") != "Bearer test-token" -> x.answer(401, "{\"error\":\"unauthorized\"}", json)
-            !awake.get() && x.requestMethod == "POST" && x.requestHeaders.getFirst("x-dusk-background") != "1" -> {
+            x.headers["authorization"] != "Bearer test-token" -> out.answer(401, "{\"error\":\"unauthorized\"}", json)
+            !awake.get() && x.method == "POST" && x.headers["x-dusk-background"] != "1" -> {
                 wakes.incrementAndGet()
                 Thread.sleep(1_200)
                 awake.set(true)
-                x.answer(200, "{\"ok\":true}", json)
+                out.answer(200, "{\"ok\":true}", json)
             }
-            !awake.get() -> x.answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "x-dusk-cloud-power" to "asleep", "retry-after" to "5", "content-type" to "text/plain")
-            path == "/api/bots" -> x.answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\",\"messages\":[]}],\"groups\":[],\"sections\":[],\"cursor\":\"1\"}", json)
-            path == "/api/mobile/routes" -> x.answer(200, "{\"https\":[],\"companion\":[]}", json)
-            path == "/api/events" -> {
-                x.responseHeaders.add("content-type", "text/event-stream")
-                x.sendResponseHeaders(200, 0)
+            !awake.get() -> out.answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "X-Dusk-Cloud-Power" to "asleep", "Retry-After" to "5", "Content-Type" to "text/plain")
+            x.path == "/api/bots" -> out.answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\",\"messages\":[]}],\"groups\":[],\"sections\":[],\"cursor\":\"1\"}", json)
+            x.path == "/api/mobile/routes" -> out.answer(200, "{\"https\":[],\"companion\":[]}", json)
+            x.path == "/api/events" -> {
+                out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
                 helloSent.set(true)
-                x.responseBody.write("data: {\"kind\":\"hello\",\"cursor\":\"1\",\"resumed\":true}\n\n".toByteArray())
-                x.responseBody.flush()
+                out.write("data: {\"kind\":\"hello\",\"cursor\":\"1\",\"resumed\":true}\n\n".toByteArray())
+                out.flush()
                 closing.await()
-                runCatching { x.responseBody.close() }
             }
-            path == "/api/bots/b/messages" && x.requestMethod == "POST" -> {
-                val body = WireJson.parseToJsonElement(x.requestBody.readBytes().decodeToString()).jsonObject
+            x.path == "/api/bots/b/messages" && x.method == "POST" -> {
+                val body = WireJson.parseToJsonElement(x.body).jsonObject
                 val sendId = body["sendId"].toString().trim('"')
                 posts += sendId
                 taken.putIfAbsent(sendId, body["text"].toString().trim('"'))
-                if (loseFirstAnswer.remove(sendId)) x.answer(500, "lost", "content-type" to "text/plain")
-                else x.answer(200, "{\"ok\":true}", json)
+                if (loseFirstAnswer.remove(sendId)) out.answer(500, "lost", "Content-Type" to "text/plain")
+                else out.answer(200, "{\"ok\":true}", json)
             }
-            else -> x.answer(200, "{}", json)
+            else -> out.answer(200, "{}", json)
         }
     }
 
     fun close() {
         closing.countDown()
-        server.stop(0)
-        (server.executor as java.util.concurrent.ExecutorService).shutdownNow()
+        server.close()
+        pool.shutdownNow()
     }
 }
 
