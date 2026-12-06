@@ -32,7 +32,11 @@ fun saveShot(name: String) {
     instrumentation.waitForIdleSync()
     Thread.sleep(700)
     val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return
-    val dir = File(instrumentation.targetContext.filesDir, "shots").apply { mkdirs() }
+    saveImage(name, bitmap)
+}
+
+fun saveImage(name: String, bitmap: Bitmap) {
+    val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "shots").apply { mkdirs() }
     File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
 

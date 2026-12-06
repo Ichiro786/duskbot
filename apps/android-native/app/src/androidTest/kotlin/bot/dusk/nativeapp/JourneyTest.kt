@@ -354,7 +354,12 @@ class JourneyTest {
         tag("chat.computer").performClick()
         rule.waitUntil(30_000) { seen("browser.status") || has("computer.sheet") }
         assertTrue("Rivet's computer button opens its browser", seen("browser.status"))
-        browser()
+        try {
+            browser()
+        } catch (e: Throwable) {
+            runCatching { saveImage("failed-browser-page", page()) }
+            throw e
+        }
         back()
         await("chat")
         tag("chat.more").performClick()
