@@ -134,13 +134,13 @@ class JourneyTest {
     /** Where the page draws a link's blue, in the screen node's own pixels; null when there is none. */
     private fun linkAt(image: Bitmap): Offset? {
         val px = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
-        var sx = 0L; var sy = 0L; var n = 0
+        val xs = mutableListOf<Int>(); val ys = mutableListOf<Int>()
         for (i in px.indices) {
             val c = px[i]
             val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
-            if (b - r > 45 && b - g > 30 && b > 90) { sx += i % image.width; sy += i / image.width; n++ }
+            if (b - r > 45 && b - g > 30 && b > 90) { xs += i % image.width; ys += i / image.width }
         }
-        return if (n < 12) null else Offset(sx.toFloat() / n, sy.toFloat() / n)
+        return if (xs.size < 12) null else Offset(xs.sorted()[xs.size / 2].toFloat(), ys.sorted()[ys.size / 2].toFloat())
     }
 
     /**

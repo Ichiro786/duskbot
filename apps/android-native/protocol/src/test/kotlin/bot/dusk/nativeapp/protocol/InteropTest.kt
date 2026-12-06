@@ -216,16 +216,16 @@ class InteropTest {
         client.transport.close()
     }
 
-    /** The middle of a frame's link-blue pixels, in the frame's own pixels, which are the page's at a device scale of 1. */
+    /** The median of a frame's link-blue pixels, in the frame's own pixels, which are the page's at a device scale of 1. */
     private fun blueAt(jpeg: ByteArray): Pair<Float, Float>? {
         val image = javax.imageio.ImageIO.read(jpeg.inputStream())
-        var sx = 0L; var sy = 0L; var n = 0
+        val xs = mutableListOf<Int>(); val ys = mutableListOf<Int>()
         for (y in 0 until image.height) for (x in 0 until image.width) {
             val p = image.getRGB(x, y)
             val r = p shr 16 and 255; val g = p shr 8 and 255; val b = p and 255
-            if (b - r > 45 && b - g > 30 && b > 90) { sx += x; sy += y; n++ }
+            if (b - r > 45 && b - g > 30 && b > 90) { xs += x; ys += y }
         }
-        return if (n < 12) null else sx.toFloat() / n to sy.toFloat() / n
+        return if (xs.size < 12) null else xs.sorted()[xs.size / 2].toFloat() to ys.sorted()[ys.size / 2].toFloat()
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {
