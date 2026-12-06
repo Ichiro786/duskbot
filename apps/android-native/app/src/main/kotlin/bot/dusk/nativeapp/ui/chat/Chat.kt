@@ -103,6 +103,8 @@ import bot.dusk.nativeapp.ui.common.whenText
 import bot.dusk.nativeapp.ui.home.mood
 import bot.dusk.nativeapp.ui.home.status
 import bot.dusk.nativeapp.ui.theme.LocalHaze
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Dispatchers
@@ -189,7 +191,9 @@ private fun Conversation(
     val online = state.link is Link.Online
     val working = threadId in state.working || bot?.busy == true
     val live = state.streaming[threadId]
-    val visible = remember(messages) { messages.orEmpty().filterNot { it.hidden }.asReversed() }
+    val entries = remember(messages) { timeline(messages.orEmpty()).asReversed() }
+    val reader = rememberReader()
+    val tonal = LocalDusk.current.preset == Preset.Tonal
     val hasMore = if (bot != null) bot.hasMore && threadId !in state.noOlder else threadId !in state.noOlder && !messages.isNullOrEmpty()
     val loadingOlder = threadId in state.olderLoading
     val showLive = live != null || working
@@ -228,17 +232,17 @@ private fun Conversation(
             .distinctUntilChanged()
             .collect { (last, total) -> if (last != null && total > 0 && last >= total - 4 && canPage) ws.loadOlder(threadId) }
     }
-    LaunchedEffect(focusMessage, visible.size) {
+    LaunchedEffect(focusMessage, entries.size) {
         val target = focusMessage ?: return@LaunchedEffect
-        val at = visible.indexOfFirst { it.id == target }
+        val at = entries.indexOfFirst { entry -> entry.key == target || entry is Entry.Steps && entry.steps.any { it.id == target } }
         if (at >= 0) {
             list.scrollToItem(at + if (showLive) 1 else 0)
             highlighted = target
             delay(2_500)
             highlighted = null
-        } else if (hasMore && !loadingOlder && visible.isNotEmpty()) ws.loadOlder(threadId)
+        } else if (hasMore && !loadingOlder && entries.isNotEmpty()) ws.loadOlder(threadId)
     }
-    LaunchedEffect(visible.firstOrNull()?.id) {
+    LaunchedEffect(messages?.lastOrNull()?.id) {
         if (list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0)
     }
 
@@ -255,10 +259,14 @@ private fun Conversation(
                 ),
             ) {
                 if (showLive) item(key = "live") { LiveBubble(live, bot?.body, bot?.color) }
-                items(visible, key = { it.id }) { message ->
+                val latestReply = if (showLive) null else latestReply(entries)
+                items(entries, key = { it.key }) { entry ->
+                    Column {
+                    entry.opensAt?.let { SessionLabel(it) }
+                    val message = entry.first
                     when {
+                        entry is Entry.Steps -> StepsChip(entry.steps)
                         message.card != null -> CardView(message, ws, bot?.id, threadId)
-                        message.kind == "activity" -> ToolLine(message)
                         else -> Bubble(
                             message, ws, bot?.id, threadId,
                             speaker = message.from?.let { speakers[it] },
@@ -271,16 +279,24 @@ private fun Conversation(
                             highlighted = highlighted == message.id,
                         )
                     }
+                    if (message == latestReply) ReplyActions(
+                        message, reader,
+                        onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)); scope.launch { snackbar.showSnackbar("Copied") } },
+                        onShare = { shareText(context, splitAttachments(message.text).text) },
+                        onMore = { actions = message },
+                    )
+                    }
                 }
                 if (loadingOlder) item(key = "older") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
-                if (visible.isEmpty() && !showLive) item(key = "empty") {
+                if (entries.isEmpty() && !showLive) item(key = "empty") {
                     Empty(bot?.let { "Say hello to ${it.name}" } ?: "Say hello", bot?.description?.ifBlank { null } ?: "Messages you send here go to the computer this phone is paired with.", Modifier.fillMaxWidth())
                 }
             }
         }
 
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-            ChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            if (tonal) TonalChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            else ChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
         }
 
@@ -307,14 +323,15 @@ private fun Conversation(
             onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)) },
             onReply = { composer.replyTo = message; composer.editing = null },
             onEdit = { composer.startEdit(message) },
-            onShare = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, splitAttachments(message.text).text)
-                context.startActivity(Intent.createChooser(send, null))
-            },
+            onShare = { shareText(context, splitAttachments(message.text).text) },
         )
     }
 
     if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+}
+
+private fun shareText(context: android.content.Context, text: String) {
+    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
 }
 
 private fun roomIdOf(state: WorkspaceState, threadId: String) = state.rooms.firstOrNull { it.threadId == threadId }?.id

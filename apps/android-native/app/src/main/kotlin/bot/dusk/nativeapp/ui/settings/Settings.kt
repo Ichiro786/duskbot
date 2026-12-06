@@ -143,7 +143,7 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         SectionLabel("Style")
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Preset.entries.forEach { preset ->
-                PresetCard(preset, preset == a.preset, Modifier.weight(1f)) { scope.launch { s.setPreset(preset) } }
+                PresetCard(preset, preset == a.preset, Modifier.weight(1f)) { scope.launch { s.setPreset(preset, a) } }
             }
         }
         SectionLabel("Theme")

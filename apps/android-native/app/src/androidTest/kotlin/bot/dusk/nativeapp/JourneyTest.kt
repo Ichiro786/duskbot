@@ -61,6 +61,17 @@ class JourneyTest {
         rule.waitForIdle()
     }
 
+    private fun useMode(mode: String) {
+        tag("home.settings").performClick()
+        await("settings")
+        rule.onNode(hasText("Appearance")).performClick()
+        await("appearance")
+        tag("mode.$mode").performClick()
+        rule.waitForIdle()
+        back(); back()
+        await("home")
+    }
+
     @Test
     fun pairsThenWalksTheApp() {
         assumeTrue("needs -e pairLinkB64 from the phone fixture", link != null)
@@ -127,17 +138,37 @@ class JourneyTest {
         saveShot("06-appearance")
         back(); back()
 
-        for ((preset, n) in listOf("Tonal" to 7, "Ink" to 9)) {
-            usePreset(preset)
-            back(); back()
-            await("home")
-            saveShot("%02d-home-%s".format(n, preset.lowercase()))
-            openBot("Rivet")
-            saveShot("%02d-chat-%s".format(n + 1, preset.lowercase()))
-            back()
-            await("home")
-        }
+        usePreset("Tonal")
+        tag("mode.Light").performClick()
+        back(); back()
+        await("home")
+        await("home.pinned")
+        assertTrue("Tonal shows its own header", has("home.newBot") && has("home.place"))
+        saveShot("07-home-tonal")
+        openBot("Rivet")
+        rule.waitUntil(30_000) { has("reply.actions") }
+        saveShot("08-chat-tonal")
+        back()
+        await("home")
+
+        useMode("Dark")
+        saveShot("13-home-tonal-dark")
+        openBot("Rivet")
+        saveShot("14-chat-tonal-dark")
+        back()
+        await("home")
+
+        usePreset("Ink")
+        back(); back()
+        await("home")
+        saveShot("09-home-ink")
+        openBot("Rivet")
+        saveShot("10-chat-ink")
+        back()
+        await("home")
+
         usePreset("Amoled")
+        tag("mode.Black").performClick()
         back(); back()
         await("home")
     }

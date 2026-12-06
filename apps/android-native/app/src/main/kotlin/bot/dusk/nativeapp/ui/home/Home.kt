@@ -52,7 +52,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import bot.dusk.nativeapp.AppModel
 import bot.dusk.nativeapp.data.Preset
@@ -112,8 +116,12 @@ fun HomeScreen(
     val pinned = state.bots.filter { it.pinned && !it.hidden }
     val rest = state.bots.filter { !it.pinned && !it.hidden }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
+    val placeList = places?.places?.map { it.place.id to it.place.label }.orEmpty()
+    var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
+    val tonal = preset == Preset.Tonal
+    val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
 
-    Box(Modifier.fillMaxSize().testTag("home")) {
+    Box(Modifier.fillMaxSize().background(ground).testTag("home")) {
         LazyColumn(
             Modifier.fillMaxSize().let { if (haze != null) it.hazeSource(haze) else it },
             contentPadding = PaddingValues(
@@ -122,7 +130,8 @@ fun HomeScreen(
             ),
         ) {
             item {
-                Header(ws.saved.place.label, places?.places?.map { it.place.id to it.place.label }.orEmpty(), ws.saved.place.id, model::switchTo, addPlace, openSettings)
+                if (tonal) TonalHeader(ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot)
+                else Header(ws.saved.place.label, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings)
             }
             item { ConnectionBanner(state.link, ws.saved.place.label, ws::retry) }
             if (shared != null) item {
@@ -147,10 +156,14 @@ fun HomeScreen(
                 }
             } else when (preset) {
                 Preset.Amoled -> amoled(state, pinned, rest, open, createBot)
-                Preset.Tonal -> tonal(state, pinned, rest, open, createBot)
+                Preset.Tonal -> tonalHome(
+                    state, pinned, collapsed.toSet(),
+                    toggle = { name -> collapsed = if (name in collapsed) collapsed - name else collapsed + name },
+                    open = open, openRoom = { room -> openRoom(room.id) },
+                )
                 Preset.Ink -> ink(state, pinned + rest, open, createBot)
             }
-            if (state.rooms.isNotEmpty()) {
+            if (state.rooms.isNotEmpty() && !tonal) {
                 item { SectionTitle("Rooms") }
                 items(state.rooms, key = { "room-${it.id}" }) { room -> RoomRow(room, state, onClick = { openRoom(room.id) }) }
             }
@@ -172,12 +185,7 @@ private fun Header(label: String, places: List<Pair<String, String>>, active: St
                     Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Icon(Icons.Rounded.ExpandMore, "Switch workspace", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    places.forEach { (id, name) ->
-                        DropdownMenuItem(text = { Text(if (id == active) "$name  ✓" else name) }, onClick = { menu = false; switchTo(id) })
-                    }
-                    DropdownMenuItem(text = { Text("Pair another workspace") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; addPlace() })
-                }
+                PlaceMenu(menu, places, active, switchTo, addPlace) { menu = false }
             }
             GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings, Modifier.testTag("home.settings"))
         }
@@ -253,7 +261,6 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
 @Composable
 fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false) {
     val haptic = rememberHaptic()
-    val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
     var menu by remember { mutableStateOf(false) }
     Box {
     Row(
@@ -283,18 +290,34 @@ fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean 
             }
         }
     }
-    val ws = workspace
-    if (ws != null) DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
+    BotMenu(bot, menu, DpOffset(72.dp, 0.dp)) { menu = false }
+    }
+}
+
+@Composable
+fun PlaceMenu(expanded: Boolean, places: List<Pair<String, String>>, active: String, switchTo: (String) -> Unit, addPlace: () -> Unit, onDismiss: () -> Unit) {
+    DropdownMenu(expanded, onDismissRequest = onDismiss) {
+        places.forEach { (id, name) ->
+            DropdownMenuItem(text = { Text(if (id == active) "$name  ✓" else name) }, onClick = { onDismiss(); switchTo(id) })
+        }
+        DropdownMenuItem(text = { Text("Pair another workspace") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { onDismiss(); addPlace() })
+    }
+}
+
+@Composable
+fun BotMenu(bot: Bot, expanded: Boolean, offset: DpOffset = DpOffset.Zero, onDismiss: () -> Unit) {
+    val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
+    val ws = workspace ?: return
+    DropdownMenu(expanded, onDismiss, offset = offset) {
         DropdownMenuItem(text = { Text(if (bot.pinned) "Unpin" else "Pin to the top") }, onClick = {
-            menu = false
-            ws.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("pinned", kotlinx.serialization.json.JsonPrimitive(!bot.pinned)) })
+            onDismiss()
+            ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
         })
         DropdownMenuItem(text = { Text(if (bot.unread) "Mark as read" else "Mark as unread") }, onClick = {
-            menu = false
+            onDismiss()
             if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
-            else ws.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("unread", kotlinx.serialization.json.JsonPrimitive(true)) })
+            else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
         })
-    }
     }
 }
 
@@ -320,39 +343,6 @@ private fun RoomRow(room: Room, state: WorkspaceState, onClick: () -> Unit) {
     }
 }
 
-private fun LazyListScope.tonal(state: WorkspaceState, pinned: List<Bot>, rest: List<Bot>, open: (Bot) -> Unit, create: () -> Unit) {
-    if (pinned.isNotEmpty()) {
-        item { SectionTitle("Pinned") }
-        pinned.chunked(2).forEach { pair ->
-            item(key = "pin-${pair.first().id}") {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pair.forEach { bot -> TonalCard(bot, state, Modifier.weight(1f)) { open(bot) } }
-                    if (pair.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-        }
-    }
-    item { Row(Modifier.padding(16.dp)) { NewBotPill(create) } }
-    item {
-        Column(Modifier.padding(horizontal = 12.dp).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(28.dp)).padding(vertical = 6.dp)) {
-            rest.forEach { bot -> BotRow(bot, state, onClick = { open(bot) }) }
-        }
-    }
-}
-
-@Composable
-private fun TonalCard(bot: Bot, state: WorkspaceState, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier.height(150.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(28.dp)).clip(RoundedCornerShape(28.dp))
-            .clickable(onClick = onClick).padding(16.dp).testTag("tile.${bot.name}"),
-    ) {
-        BotAvatar(bot.name, bot.body, bot.color, 48.dp, mood = bot.mood(state))
-        Spacer(Modifier.weight(1f))
-        Text(bot.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
-        Text(bot.status(state), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 private fun LazyListScope.ink(state: WorkspaceState, bots: List<Bot>, open: (Bot) -> Unit, create: () -> Unit) {
     item { Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { NewBotPill(create) } }
     bots.forEachIndexed { index, bot ->
@@ -374,7 +364,7 @@ private fun SearchBar(onClick: () -> Unit, modifier: Modifier) {
         ) {
             Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Text("Search bots and chats", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Search chats and messages", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

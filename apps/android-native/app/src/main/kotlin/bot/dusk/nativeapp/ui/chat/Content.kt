@@ -87,3 +87,56 @@ fun composeMessage(text: String, images: List<FileRef>, files: List<FileRef>): S
     files.forEach { parts += "<attached-file path=\"${encodeAttribute(it.path)}\" name=\"${encodeAttribute(it.name)}\" />" }
     return parts.filter { it.isNotEmpty() }.joinToString("\n\n")
 }
+
+sealed interface Entry {
+    val key: String
+    val first: Message
+
+    /** Set on the entry that opens a session: the first one, or the first after an hour's quiet or on a new day. */
+    val opensAt: Long?
+
+    data class One(val message: Message, override val opensAt: Long?) : Entry {
+        override val key get() = message.id
+        override val first get() = message
+    }
+
+    data class Steps(val steps: List<Message>, override val opensAt: Long?) : Entry {
+        override val key get() = "steps-${steps.first().id}"
+        override val first get() = steps.first()
+    }
+}
+
+private const val SESSION_GAP = 3_600_000L
+
+private fun sameDay(a: Long, b: Long, zone: java.time.ZoneId): Boolean =
+    java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
+
+/** Oldest first: consecutive tool steps fold into one entry, and each session gets its date label once. */
+fun timeline(messages: List<Message>, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<Entry> {
+    val groups = mutableListOf<MutableList<Message>>()
+    for (message in messages) {
+        if (message.hidden) continue
+        val step = message.kind == "activity" && message.card == null
+        val last = groups.lastOrNull()
+        if (step && last != null && last.last().let { it.kind == "activity" && it.card == null }) last.add(message)
+        else groups.add(mutableListOf(message))
+    }
+    var previous = 0L
+    return groups.map { group ->
+        val at = group.first().at
+        val opens = at > 0 && (previous <= 0 || at - previous >= SESSION_GAP || !sameDay(previous, at, zone))
+        if (group.last().at > 0) previous = group.last().at
+        val label = if (opens) at else null
+        if (group.size == 1 && group.first().let { it.kind != "activity" || it.card != null }) Entry.One(group.first(), label) else Entry.Steps(group, label)
+    }
+}
+
+/** The newest bot reply that nothing from the person has followed, given entries newest first. */
+fun latestReply(newestFirst: List<Entry>): Message? {
+    for (entry in newestFirst) {
+        if (entry is Entry.Steps) continue
+        val message = entry.first
+        return message.takeIf { !it.isUser && it.card == null && splitAttachments(it.text).text.isNotBlank() }
+    }
+    return null
+}

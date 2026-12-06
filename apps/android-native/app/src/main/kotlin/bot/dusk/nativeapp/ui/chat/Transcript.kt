@@ -306,13 +306,13 @@ fun CardView(message: Message, workspace: Workspace, botId: String?, threadId: S
 }
 
 @Composable
-fun TypingDots(color: Color) {
+fun TypingDots(color: Color, dot: Int = 8) {
     val transition = rememberInfiniteTransition(label = "typing")
     val still = LocalDusk.current.reducedMotion
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+    Row(horizontalArrangement = Arrangement.spacedBy((dot * 0.6f).dp), modifier = Modifier.padding(vertical = (dot * 0.75f).dp)) {
         repeat(3) { index ->
             val alpha by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520, delayMillis = index * 140), RepeatMode.Reverse), label = "dot$index")
-            Box(Modifier.size(8.dp).background(color.copy(alpha = if (still) 0.6f else alpha), CircleShape))
+            Box(Modifier.size(dot.dp).background(color.copy(alpha = if (still) 0.6f else alpha), CircleShape))
         }
     }
 }
@@ -353,7 +353,7 @@ fun Bubble(
         }
         val text = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
         if (text.isNotBlank()) {
-            val flat = dusk.preset == Preset.Ink && !mine
+            val flat = dusk.preset != Preset.Amoled && !mine
             val background = when {
                 highlighted -> scheme.tertiaryContainer
                 mine -> dusk.userBubble
@@ -387,7 +387,7 @@ fun LiveBubble(text: String?, body: String?, color: String?) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
-                .background(if (dusk.preset == Preset.Ink) Color.Transparent else dusk.botBubble)
+                .background(if (dusk.preset != Preset.Amoled) Color.Transparent else dusk.botBubble)
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
             if (text.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
