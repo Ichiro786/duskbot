@@ -164,6 +164,27 @@ class WorkspaceClient(val transport: Transport) {
         else request("PATCH", "/api/bots/$botId/tasks/${enc(threadId)}", body)
     }
 
+    /** Puts [botIds] in this order for every client; the fleet's other bots keep their places. */
+    suspend fun orderBots(botIds: List<String>) {
+        request("PUT", "/api/bots/order", buildJsonObject { put("botIds", buildJsonArray { botIds.forEach { add(JsonPrimitive(it)) } }) })
+    }
+
+    /** A new room of [memberIds], set up at once with who answers and an optional brief every member reads. */
+    suspend fun createRoom(name: String, memberIds: List<String>, responder: Responder, bulletin: String = ""): Room? =
+        obj("POST", "/api/groups", buildJsonObject {
+            if (name.isNotBlank()) put("name", name.trim())
+            put("memberIds", buildJsonArray { memberIds.forEach { add(JsonPrimitive(it)) } })
+            put("setup", buildJsonObject { put("bulletin", bulletin); put("defaultResponder", responder.toJson()) })
+        }).obj("group")?.let { Room.from(it) }
+
+    /** Changes a room's name, members or who answers; null leaves that as it is. */
+    suspend fun patchRoom(roomId: String, name: String? = null, memberIds: List<String>? = null, responder: Responder? = null): Room? =
+        (request("PATCH", "/api/groups/${enc(roomId)}", buildJsonObject {
+            if (name != null) put("name", name)
+            if (memberIds != null) put("memberIds", buildJsonArray { memberIds.forEach { add(JsonPrimitive(it)) } })
+            if (responder != null) put("defaultResponder", responder.toJson())
+        }) as? JsonObject)?.obj("group")?.let { Room.from(it) }
+
     suspend fun instances(): List<Instance> =
         obj("GET", "/api/instances").arr("instances")?.mapNotNull { (it as? JsonObject)?.let(Instance::from) }.orEmpty()
 

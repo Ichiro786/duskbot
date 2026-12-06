@@ -18,6 +18,8 @@ import bot.dusk.nativeapp.protocol.WakeStage
 import bot.dusk.nativeapp.protocol.power
 import bot.dusk.nativeapp.protocol.RelayGoneException
 import bot.dusk.nativeapp.protocol.Room
+import bot.dusk.nativeapp.protocol.Responder
+import bot.dusk.nativeapp.protocol.reordered
 import bot.dusk.nativeapp.protocol.Route
 import bot.dusk.nativeapp.protocol.WorkspaceClient
 import bot.dusk.nativeapp.protocol.arr
@@ -483,8 +485,16 @@ class Workspace(
      * Shows the message at once and queues it; it goes as soon as the workspace is live, waking a sleeping Cloud for it,
      * and goes once however many times the connection drops on the way.
      */
-    fun send(botId: String?, roomId: String?, threadId: String, text: String, replyToId: String? = null, sendId: String = UUID.randomUUID().toString()) {
-        val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis())
+    fun send(
+        botId: String?,
+        roomId: String?,
+        threadId: String,
+        text: String,
+        replyToId: String? = null,
+        sendId: String = UUID.randomUUID().toString(),
+        mentions: List<String> = emptyList(),
+    ) {
+        val item = Outgoing(botId, roomId, threadId, text, replyToId, sendId, System.currentTimeMillis(), mentions)
         _state.update { it.withMessage(threadId, local(item)).copy(failedSends = it.failedSends - sendId) }
         scope.launch {
             sending.withLock {
@@ -503,7 +513,7 @@ class Workspace(
         val done = sending.withLock {
             val client = client ?: return
             val drained = outbox.flush(
-                send = { client.send(it.botId, it.roomId, it.threadId, it.text, it.replyToId, sendId = it.sendId) },
+                send = { client.send(it.botId, it.roomId, it.threadId, it.text, it.replyToId, mentions = it.mentions, sendId = it.sendId) },
                 report = { result ->
                     if (result is Flushed.Refused) {
                         _state.update { it.copy(failedSends = it.failedSends + result.item.sendId) }
@@ -579,6 +589,33 @@ class Workspace(
         val bot = need().createBot(name, color, body) ?: return null
         _state.update { s -> if (s.bots.any { it.id == bot.id }) s else s.copy(bots = s.bots + bot) }
         return bot
+    }
+
+    /** Shows [botIds] in this order at once and saves it for every client; a refusal puts the old order back. */
+    fun reorder(botIds: List<String>) {
+        val before = _state.value.bots
+        val order = reordered(before.map { it.id }, botIds)
+        if (order == before.map { it.id }) return
+        val byId = before.associateBy { it.id }
+        _state.update { s -> s.copy(bots = order.mapNotNull { byId[it] } + s.bots.filter { it.id !in byId }) }
+        scope.launch {
+            try { need().orderBots(botIds) } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _state.update { s -> s.copy(bots = before.mapNotNull { b -> s.bots.firstOrNull { it.id == b.id } } + s.bots.filter { b -> before.none { it.id == b.id } }) }
+                report(e)
+            }
+        }
+    }
+
+    suspend fun createRoom(name: String, memberIds: List<String>, responder: Responder): Room? {
+        val room = need().createRoom(name, memberIds, responder) ?: return null
+        _state.update { s -> if (s.rooms.any { it.id == room.id }) s else s.copy(rooms = s.rooms + room) }
+        return room
+    }
+
+    fun patchRoom(roomId: String, name: String? = null, memberIds: List<String>? = null, responder: Responder? = null) = act { client ->
+        val room = client.patchRoom(roomId, name, memberIds, responder) ?: return@act
+        _state.update { s -> s.copy(rooms = s.rooms.map { if (it.id == roomId) Room.from(room.raw, it) ?: it else it }) }
     }
 
     fun patchBot(botId: String, patch: JsonObject) = act { client ->

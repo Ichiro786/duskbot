@@ -14,6 +14,7 @@ data class Outgoing(
     val replyToId: String?,
     val sendId: String,
     val at: Long,
+    val mentions: List<String> = emptyList(),
 )
 
 sealed interface Flushed {
