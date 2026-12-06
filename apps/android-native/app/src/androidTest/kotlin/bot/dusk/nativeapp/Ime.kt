@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.printToString
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -45,4 +46,15 @@ fun ComposeTestRule.explained(name: String, body: () -> Unit) {
         val tree = runCatching { roots.printToString(maxDepth = 12) }.getOrElse { "(no tree: ${it.message})" }
         throw AssertionError("${e.message}\n--- screen ---\n${tree.lines().take(120).joinToString("\n")}", e)
     }
+}
+
+/** Taps the field until the keyboard is up: the emulator's input method can drop the first show request after a launch. */
+fun ComposeTestRule.openKeyboard(activity: Activity, field: androidx.compose.ui.test.SemanticsNodeInteraction) {
+    waitUntil(20_000) { var focused = false; InstrumentationRegistry.getInstrumentation().runOnMainSync { focused = activity.hasWindowFocus() }; focused }
+    repeat(4) {
+        field.performClick()
+        val shown = runCatching { waitUntil(15_000) { activity.imeVisible() } }.isSuccess
+        if (shown) return
+    }
+    throw AssertionError("the keyboard never opened for the message field")
 }

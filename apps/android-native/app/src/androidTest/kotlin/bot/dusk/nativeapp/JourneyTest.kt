@@ -77,8 +77,7 @@ class JourneyTest {
         saveShot("02-chat-amoled")
 
         val field = rule.onNodeWithTag(ComposerTags.FIELD)
-        field.performClick()
-        rule.waitUntil(60_000) { rule.activity.imeVisible() }
+        rule.openKeyboard(rule.activity, field)
         field.performTextInput("Hello from the native app")
         Thread.sleep(800)
         rule.waitForIdle()
