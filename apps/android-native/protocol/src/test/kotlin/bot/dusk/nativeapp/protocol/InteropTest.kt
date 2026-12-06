@@ -152,10 +152,10 @@ class InteropTest {
 
         fun keep(name: String) { frame?.let { File(pages, "$name.jpg").writeBytes(it) } }
 
-        suspend fun open(url: String, title: (String) -> Boolean) {
+        suspend fun open(url: String, newTab: Boolean = false, title: (String) -> Boolean) {
             until("ready") { viewer.isNotEmpty() }
             client.browserAction(botId, viewer, BrowserInput.simple("take"))
-            client.browserAction(botId, viewer, BrowserInput.navigate(url))
+            client.browserAction(botId, viewer, if (newTab) BrowserInput.newTab(url) else BrowserInput.navigate(url))
             until("$url opened") { titles.any(title) }
             settle(2_000)
         }
@@ -177,12 +177,15 @@ class InteropTest {
     /** The same with the page as short as the phone's keyboard leaves it, and Return as soon after the text as the phone sends it. */
     @Test fun typingReachesAPageAboveTheKeyboard() = searches("duskkeyboard", keyboardOpen = true)
 
-    private fun searches(word: String, keyboardOpen: Boolean) = runBlocking {
+    /** The same in a tab the start page opened, as a phone that sees no tabs yet opens it. */
+    @Test fun typingReachesANewTab() = searches("dusknewtab", keyboardOpen = true, newTab = true)
+
+    private fun searches(word: String, keyboardOpen: Boolean, newTab: Boolean = false) = runBlocking {
         val f = fixture
         assumeTrue("no fixture", f != null)
         assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
         val (client, view) = liveView(f, this)
-        view.open(START_PAGE) { it == "Google" }
+        view.open(START_PAGE, newTab) { it == "Google" }
         if (keyboardOpen) {
             view.send(listOf(BrowserInput.resize(412, 380)))
             view.settle(1_000)
