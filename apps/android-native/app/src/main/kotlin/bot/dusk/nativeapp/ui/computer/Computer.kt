@@ -389,7 +389,7 @@ private fun StatusCover(view: LiveView, name: String, retry: () -> Unit, modifie
                         when (current) {
                             LiveStatus.Connecting, LiveStatus.Live -> "Connecting to $name's browser…"
                             LiveStatus.Starting -> "Starting $name's browser…"
-                            is LiveStatus.Retrying -> "Lost the connection. Trying again in ${current.inSeconds} s"
+                            is LiveStatus.Retrying -> "${current.reason?.trimEnd('.') ?: "Lost the connection"}. Trying again in ${current.inSeconds} s"
                             LiveStatus.Asleep -> "The computer is asleep. Wake it, then try again."
                             is LiveStatus.Stopped -> current.reason
                         },

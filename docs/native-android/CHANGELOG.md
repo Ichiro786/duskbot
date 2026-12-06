@@ -56,6 +56,9 @@
 See [PARITY.md](PARITY.md) for the full list. The ones that touch this release:
 
 - The desktop view of a bot with its own computer is not ported. Its browser is.
+- The live browser has been tested against the protocol's events and on the emulator up to the workspace's "Install the
+  browser first" answer. The CI fixture has no browser installed, so live frames, taking control and typing have not
+  yet run against a real browser.
 - Tool steps have no hold menu; tapping one still opens its detail.
 - Approval modes "edits" and "custom" depend on the engine. They appear only when a bot already uses one.
 - Creating skills, connectors and the vault are not built.

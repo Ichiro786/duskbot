@@ -36,7 +36,7 @@ sealed interface LiveStatus {
     data object Connecting : LiveStatus
     data object Starting : LiveStatus
     data object Live : LiveStatus
-    data class Retrying(val inSeconds: Int) : LiveStatus
+    data class Retrying(val inSeconds: Int, val reason: String?) : LiveStatus
     data object Asleep : LiveStatus
     data class Stopped(val reason: String) : LiveStatus
 }
@@ -113,7 +113,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
             }
             val wait = LIVE_RETRY_SECONDS[attempt++]
             for (left in wait downTo 1) {
-                _view.update { it.copy(status = LiveStatus.Retrying(left)) }
+                _view.update { it.copy(status = LiveStatus.Retrying(left, ended.reason)) }
                 delay(1_000)
             }
         }
@@ -160,7 +160,6 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                             if (event.controller == Controller.Unclaimed && before != Controller.Unclaimed) take()
                         }
                         is LiveEvent.Failed -> {
-                            event.message?.let { if (event.retryable && !event.asleep) _notices.tryEmit(it) }
                             result = Ended(event.retryable, event.message, event.asleep, heard)
                         }
                     }
