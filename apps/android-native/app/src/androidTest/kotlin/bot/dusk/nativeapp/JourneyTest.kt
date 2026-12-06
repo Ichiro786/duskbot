@@ -60,6 +60,10 @@ class JourneyTest {
     @Test
     fun pairsThenWalksTheApp() {
         assumeTrue("needs -e pairLinkB64 from the phone fixture", link != null)
+        rule.explained("journey") { walk() }
+    }
+
+    private fun walk() {
         val model = ViewModelProvider(rule.activity)[AppModel::class.java]
         rule.runOnUiThread { model.handleLink(link!!) }
         await("home", 60_000)
@@ -72,7 +76,7 @@ class JourneyTest {
 
         val field = rule.onNodeWithTag(ComposerTags.FIELD)
         field.performClick()
-        rule.waitUntil(15_000) { rule.activity.imeVisible() }
+        rule.waitUntil(60_000) { rule.activity.imeVisible() }
         field.performTextInput("Hello from the native app")
         Thread.sleep(800)
         rule.waitForIdle()

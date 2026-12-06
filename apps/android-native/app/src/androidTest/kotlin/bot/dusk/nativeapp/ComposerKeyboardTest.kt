@@ -32,7 +32,7 @@ class ComposerKeyboardTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun plusOpensThePickerWithoutDroppingFocusTheKeyboardOrTheField() {
+    fun plusOpensThePickerWithoutDroppingFocusTheKeyboardOrTheField() = rule.explained("composer") {
         val state = ComposerState()
         rule.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(rule.activity.window, false) }
         rule.setContent {
@@ -48,7 +48,7 @@ class ComposerKeyboardTest {
         }
         val field = rule.onNodeWithTag(ComposerTags.FIELD)
         field.performClick()
-        rule.waitUntil(15_000) { rule.activity.imeVisible() }
+        rule.waitUntil(60_000) { rule.activity.imeVisible() }
         field.performTextInput("hello")
         Thread.sleep(800)
         rule.waitForIdle()

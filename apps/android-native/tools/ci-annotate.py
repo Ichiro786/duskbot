@@ -1,7 +1,8 @@
 """Turns Gradle, lint, JUnit and instrumentation failures into GitHub check annotations.
 
 One annotation per kind holds every line, so nothing is lost to the per-step annotation cap.
-usage: ci-annotate.py <title> <log or directory>...
+usage: ci-annotate.py [--raw] <title> <log or directory>...
+--raw keeps every line of the files as they are, for diagnostics written to be read whole.
 """
 import glob
 import os
@@ -26,9 +27,17 @@ def emit(title, lines):
 
 
 def from_log(path):
-    out, wrong, grab = [], [], False
+    out, wrong, grab, stack = [], [], False, 0
     for line in open(path, errors="replace"):
         line = line.rstrip("\n")
+        if line.startswith("INSTRUMENTATION_STATUS: stack="):
+            stack = 80
+        elif line.startswith("INSTRUMENTATION_"):
+            stack = 0
+        if stack > 0:
+            stack -= 1
+            out.append(line)
+            continue
         m = re.match(r"^e: (file://)?(\S+?):(\d+):(\d+) (.*)$", line)
         if m:
             out.append(f"{short(m.group(2))}:{m.group(3)}:{m.group(4)} {m.group(5)}")
@@ -75,10 +84,16 @@ def from_xml(directory):
     return out
 
 
-title = sys.argv[1]
+args = sys.argv[1:]
+raw = args[0] == "--raw"
+if raw:
+    args = args[1:]
+title = args[0]
 lines = []
-for target in sys.argv[2:]:
-    if os.path.isdir(target):
+for target in args[1:]:
+    if raw and os.path.isfile(target):
+        lines += [line.rstrip("\n") for line in open(target, errors="replace")]
+    elif os.path.isdir(target):
         lines += from_xml(target)
     elif os.path.exists(target):
         lines += from_log(target)

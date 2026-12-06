@@ -16,5 +16,14 @@ adb shell am instrument -w -r -e pairLinkB64 "$link" bot.dusk.nativeapp.debug.te
 adb exec-out run-as bot.dusk.nativeapp.debug sh -c 'cd files/shots 2>/dev/null && tar cf - .' > "$out/shots.tar" || true
 mkdir -p "$out/shots" && tar xf "$out/shots.tar" -C "$out/shots" 2>/dev/null; rm -f "$out/shots.tar"
 adb logcat -d > "$out/logcat.txt" || true
+{
+  echo "== input method"
+  adb shell ime list -s
+  echo "default: $(adb shell settings get secure default_input_method)"
+  echo "show with hard keyboard: $(adb shell settings get secure show_ime_with_hard_keyboard)"
+  adb shell dumpsys input_method | grep -iE "inputshown|curMethodId|showRequested|curFocusedWindow" | head -20
+  echo "== app and test log"
+  grep -E "AndroidRuntime|TestRunner|bot\.dusk|InputMethod|ImeTracker" "$out/logcat.txt" | tail -120
+} > "$out/diagnostics.txt" 2>&1
 grep -q "FAILURES!!!\|INSTRUMENTATION_FAILED\|Process crashed" "$out/instrument.txt" && exit 1
 grep -q "^OK (" "$out/instrument.txt"

@@ -252,8 +252,13 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
 @Composable
 fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false) {
     val haptic = rememberHaptic()
+    val workspace = bot.dusk.nativeapp.ui.LocalModel.current.workspace.value
+    var menu by remember { mutableStateOf(false) }
+    Box {
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = { haptic(Haptic.TAP); onClick() }).padding(horizontal = 20.dp, vertical = if (dense) 8.dp else 10.dp).testTag("row.${bot.name}"),
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .padding(horizontal = 20.dp, vertical = if (dense) 8.dp else 10.dp).testTag("row.${bot.name}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BotAvatar(bot.name, bot.body, bot.color, if (dense) 40.dp else 52.dp, mood = bot.mood(state))
@@ -276,6 +281,18 @@ fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean 
                 if (bot.unread) Box(Modifier.padding(start = 8.dp).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
             }
         }
+    }
+    if (workspace != null) DropdownMenu(menu, { menu = false }, offset = androidx.compose.ui.unit.DpOffset(72.dp, 0.dp)) {
+        DropdownMenuItem(text = { Text(if (bot.pinned) "Unpin" else "Pin to the top") }, onClick = {
+            menu = false
+            workspace.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("pinned", kotlinx.serialization.json.JsonPrimitive(!bot.pinned)) })
+        })
+        DropdownMenuItem(text = { Text(if (bot.unread) "Mark as read" else "Mark as unread") }, onClick = {
+            menu = false
+            if (bot.unread) workspace.act { it.markRead(bot.id, null, bot.threadId) }
+            else workspace.patchBot(bot.id, kotlinx.serialization.json.buildJsonObject { put("unread", kotlinx.serialization.json.JsonPrimitive(true)) })
+        })
+    }
     }
 }
 
