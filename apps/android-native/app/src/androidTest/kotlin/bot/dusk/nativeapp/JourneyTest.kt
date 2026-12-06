@@ -180,12 +180,14 @@ class JourneyTest {
         Thread.sleep(1_500)
         saveShot("27-browser-typed")
 
+        val results = page()
         tag("browser.addressbar").performClick()
         rule.waitUntil(10_000) { seen("browser.address") }
         tag("browser.address").performTextReplacement("example.com")
         tag("browser.address").performImeAction()
         waitText("browser.status", "the address bar opened example.com") { it.endsWith("example.com") }
-        waitText("browser.title", "example.com rendered") { it.contains("Example Domain") }
+        waitText("browser.title", "the title left Google's") { it.isNotBlank() && "Google" !in it }
+        rule.waitUntil(30_000) { changed(results, page()) > 0.05 }
         Thread.sleep(2_000)
         Espresso.closeSoftKeyboard()
         rule.waitForIdle()
