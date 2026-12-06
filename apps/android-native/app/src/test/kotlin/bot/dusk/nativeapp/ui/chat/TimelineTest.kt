@@ -55,4 +55,22 @@ class TimelineTest {
         val asked = timeline(listOf(message("a", nine), message("q", nine + 1, role = "user")), zone).asReversed()
         assertEquals(null, latestReply(asked))
     }
+
+    @Test
+    fun cutsNeverSplitEmoji() {
+        val crying = "so \uD83D\uDE2D!"
+        assertEquals(5, safeCut(crying, 4))
+        val family = "a\uD83D\uDC69\u200D\uD83D\uDC67b"
+        assertEquals(6, safeCut(family, 2))
+        assertEquals(6, safeCut(family, 3))
+        assertEquals(1, safeCut(family, 1))
+        assertEquals(family.length, safeCut(family, 99))
+    }
+
+    @Test
+    fun revealCatchesUpFasterWhenBehind() {
+        assertEquals(55f, revealSpeed(3))
+        assertEquals(1800f, revealSpeed(5_000))
+        assertEquals(true, revealSpeed(200) > revealSpeed(40))
+    }
 }

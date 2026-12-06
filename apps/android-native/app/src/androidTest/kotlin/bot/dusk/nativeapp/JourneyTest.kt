@@ -108,7 +108,7 @@ class JourneyTest {
         rule.onNodeWithTag(ComposerTags.SEND).performClick()
         rule.waitUntil(30_000) {
             rule.onAllNodes(hasText("Hello from the native app")).fetchSemanticsNodes().isNotEmpty() &&
-                rule.onAllNodes(hasText("Sending…")).fetchSemanticsNodes().isEmpty()
+                !has("bubble.sending")
         }
         assertTrue("the send failed", rule.onAllNodes(hasText("Not sent")).fetchSemanticsNodes().isEmpty())
         saveShot("04-chat-sent-amoled")

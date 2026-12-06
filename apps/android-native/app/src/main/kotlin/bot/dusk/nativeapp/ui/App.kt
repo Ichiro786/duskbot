@@ -18,6 +18,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -130,13 +132,15 @@ private fun OpenLinks(model: AppModel, nav: NavHostController) {
 
 @Composable
 private fun Graph(nav: NavHostController, model: AppModel, appearance: Appearance, start: String) {
-    val motion = if (appearance.reducedMotion) 0 else 320
+    val motion = if (appearance.reducedMotion) 0 else 420
+    val emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+    val slide = tween<IntOffset>(motion, easing = emphasized)
     NavHost(
         nav, startDestination = start,
-        enterTransition = { slideInHorizontally(tween(motion)) { it / 5 } + fadeIn(tween(motion)) },
-        exitTransition = { fadeOut(tween(motion / 2)) },
-        popEnterTransition = { fadeIn(tween(motion)) },
-        popExitTransition = { slideOutHorizontally(tween(motion)) { it / 5 } + fadeOut(tween(motion)) },
+        enterTransition = { slideInHorizontally(slide) { it / 3 } + fadeIn(tween(motion / 2, delayMillis = motion / 8)) },
+        exitTransition = { slideOutHorizontally(slide) { -it / 8 } + fadeOut(tween(motion / 3)) },
+        popEnterTransition = { slideInHorizontally(slide) { -it / 8 } + fadeIn(tween(motion / 2, delayMillis = motion / 8)) },
+        popExitTransition = { slideOutHorizontally(slide) { it / 3 } + fadeOut(tween(motion / 3)) },
     ) {
         composable(Routes.PAIR) { PairLanding(model, onScan = { nav.navigate(Routes.SCAN) }, onCode = { nav.navigate(Routes.CODE) }, onBack = if (nav.previousBackStackEntry != null) ({ nav.popBackStack() }) else null) }
         composable(Routes.SCAN) { ScannerScreen(model, onBack = { nav.popBackStack() }, onCode = { nav.navigate(Routes.CODE) { popUpTo(Routes.PAIR) } }) }

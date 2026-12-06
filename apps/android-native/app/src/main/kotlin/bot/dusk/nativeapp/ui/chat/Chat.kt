@@ -65,6 +65,25 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -202,6 +221,12 @@ private fun Conversation(
     }
 
     var composerHeight by remember { mutableIntStateOf(0) }
+    val still = LocalDusk.current.reducedMotion
+    val bottomPad by animateDpAsState(with(density) { composerHeight.toDp() } + 8.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "composer")
+    val openedAt = remember(threadId) { System.currentTimeMillis() }
+    val initial = remember(threadId, messages == null) { messages?.mapTo(HashSet()) { it.id } }
+    val handoff = remember(threadId) { IntArray(1) }
+    fun fresh(message: Message) = initial != null && message.id !in initial && (message.at <= 0L || message.at >= openedAt - 600_000)
     var actions by remember { mutableStateOf<Message?>(null) }
     var viewing by remember { mutableStateOf<String?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
@@ -234,7 +259,7 @@ private fun Conversation(
     }
     LaunchedEffect(focusMessage, entries.size) {
         val target = focusMessage ?: return@LaunchedEffect
-        val at = entries.indexOfFirst { entry -> entry.key == target || entry is Entry.Steps && entry.steps.any { it.id == target } }
+        val at = entries.indexOfFirst { entry -> entry.first.id == target || entry is Entry.Steps && entry.steps.any { it.id == target } }
         if (at >= 0) {
             list.scrollToItem(at + if (showLive) 1 else 0)
             highlighted = target
@@ -255,15 +280,22 @@ private fun Conversation(
                 reverseLayout = true,
                 contentPadding = PaddingValues(
                     top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp,
-                    bottom = with(density) { composerHeight.toDp() } + 8.dp,
+                    bottom = bottomPad,
                 ),
             ) {
-                if (showLive) item(key = "live") { LiveBubble(live, bot?.body, bot?.color) }
+                if (showLive) item(key = "live") {
+                    LiveBubble(live, bot?.body, bot?.color, onShown = { handoff[0] = it }, modifier = Modifier.listMotion(this, still))
+                }
                 val latestReply = if (showLive) null else latestReply(entries)
                 items(entries, key = { it.key }) { entry ->
-                    Column {
-                    entry.opensAt?.let { SessionLabel(it) }
                     val message = entry.first
+                    val isNew = fresh(message)
+                    val takesOver = remember(entry.key) { if (isNew && !message.isUser && entry is Entry.One) handoff[0].also { handoff[0] = 0 } else 0 }
+                    Column(
+                        Modifier.listMotion(this, still).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                            .arrive(isNew && takesOver == 0, rise = if (message.isUser) 18.dp else 10.dp, origin = if (message.isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)),
+                    ) {
+                    entry.opensAt?.let { SessionLabel(it) }
                     when {
                         entry is Entry.Steps -> StepsChip(entry.steps)
                         message.card != null -> CardView(message, ws, bot?.id, threadId)
@@ -277,33 +309,44 @@ private fun Conversation(
                             onRetry = { m -> ws.send(bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId, m.text, sendId = m.sendId ?: java.util.UUID.randomUUID().toString()) },
                             onDiscard = { m -> m.sendId?.let { ws.discardFailed(threadId, it) } },
                             highlighted = highlighted == message.id,
+                            revealFrom = if (isNew && !message.isUser) takesOver else null,
                         )
                     }
-                    if (message == latestReply) ReplyActions(
-                        message, reader,
-                        onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)); scope.launch { snackbar.showSnackbar("Copied") } },
-                        onShare = { shareText(context, splitAttachments(message.text).text) },
-                        onMore = { actions = message },
-                    )
+                    AnimatedVisibility(message == latestReply, enter = fadeIn(tween(280, delayMillis = 120)) + expandVertically(), exit = fadeOut(tween(120)) + shrinkVertically()) {
+                        ReplyActions(
+                            message, reader,
+                            onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)); scope.launch { snackbar.showSnackbar("Copied") } },
+                            onShare = { shareText(context, splitAttachments(message.text).text) },
+                            onMore = { actions = message },
+                        )
+                    }
                     }
                 }
-                if (loadingOlder) item(key = "older") { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
+                if (loadingOlder) item(key = "older") { Box(Modifier.listMotion(this, still).fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(32.dp)) } }
                 if (entries.isEmpty() && !showLive) item(key = "empty") {
                     Empty(bot?.let { "Say hello to ${it.name}" } ?: "Say hello", bot?.description?.ifBlank { null } ?: "Messages you send here go to the computer this phone is paired with.", Modifier.fillMaxWidth())
                 }
             }
         }
 
+        if (!tonal) Box(
+            Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 96.dp).align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(0f to MaterialTheme.colorScheme.background, 0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.86f), 1f to Color.Transparent)),
+        )
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
             if (tonal) TonalChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
             else ChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
         }
 
+        val away by remember { derivedStateOf { list.firstVisibleItemIndex > 3 } }
+        AnimatedVisibility(
+            away, Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { composerHeight.toDp() } + 8.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.6f), exit = fadeOut() + scaleOut(targetScale = 0.6f),
+        ) {
+            GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { scope.launch { list.animateScrollToItem(0) } }, size = 40)
+        }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { composerHeight = it.height }.navigationBarsPadding()) {
-            if (list.firstVisibleItemIndex > 3) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Jump to latest", { scope.launch { list.animateScrollToItem(0) } }, size = 40)
-            }
             Composer(
                 composer, ws, model.settings, bot?.id, if (bot == null) roomIdOf(state, threadId) else null, threadId,
                 working = working, online = online,
@@ -328,6 +371,16 @@ private fun Conversation(
     }
 
     if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.listMotion(scope: LazyItemScope, still: Boolean): Modifier = with(scope) {
+    if (still) this@listMotion
+    else animateItem(
+        fadeInSpec = tween(240),
+        placementSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
+        fadeOutSpec = tween(160),
+    )
 }
 
 private fun shareText(context: android.content.Context, text: String) {
@@ -395,7 +448,7 @@ private fun MessageActions(
             SheetItem(Icons.Rounded.ContentCopy, "Copy text") { onCopy(); onDismiss() }
             if (canEdit) SheetItem(Icons.Rounded.Edit, "Edit and resend") { onEdit(); onDismiss() }
             SheetItem(Icons.Rounded.Share, "Share") { onShare(); onDismiss() }
-            Text(whenText(message.at).let { if (it.isEmpty()) "" else "Sent $it" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(whenText(message.at).let { if (it.isEmpty()) "" else if (message.isUser) "Sent $it" else "Received $it" }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
         }
     }
 }

@@ -62,6 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -154,7 +158,9 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         )
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             ThemeMode.entries.forEachIndexed { index, mode ->
-                SegmentedButton(a.mode == mode, { scope.launch { s.setMode(mode) } }, SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size), modifier = Modifier.testTag("mode.${mode.name}")) { Text(mode.label) }
+                SegmentedButton(a.mode == mode, { scope.launch { s.setMode(mode) } }, SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size), modifier = Modifier.testTag("mode.${mode.name}"), icon = {}) {
+                    BasicText(mode.label, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(color = LocalContentColor.current), autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp))
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= 31) {
@@ -196,15 +202,22 @@ private fun PresetCard(preset: Preset, selected: Boolean, modifier: Modifier, on
             .clickable(role = Role.RadioButton, onClick = onClick)
             .testTag("preset.${preset.name}"),
     ) {
+        Box {
         Column(Modifier.fillMaxWidth().height(112.dp).background(ground).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(Modifier.width(64.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(bubble.takeIf { it.alpha > 0f } ?: line.copy(alpha = 0.12f)))
             Box(Modifier.align(Alignment.End).width(52.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(mine))
             Box(Modifier.width(72.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(bubble.takeIf { it.alpha > 0f } ?: line.copy(alpha = 0.12f)))
         }
-        Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(preset.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 2)
-            if (selected) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        if (selected) Box(
+            Modifier.align(Alignment.BottomEnd).padding(8.dp).size(24.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onPrimary) }
         }
+        BasicText(
+            preset.label, Modifier.fillMaxWidth().padding(10.dp), maxLines = 2,
+            style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp),
+        )
     }
 }
 

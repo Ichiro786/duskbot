@@ -47,6 +47,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import bot.dusk.nativeapp.ui.common.pressScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -232,10 +235,10 @@ private fun LazyListScope.amoled(state: WorkspaceState, pinned: List<Bot>, rest:
 
 private fun LazyListScope.sectioned(state: WorkspaceState, bots: List<Bot>, open: (Bot) -> Unit) {
     val groups = bots.groupBy { it.section?.takeIf { s -> s.isNotBlank() } }
-    groups[null]?.let { list -> items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }) } }
+    groups[null]?.let { list -> items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }, modifier = Modifier.animateItem()) } }
     groups.filterKeys { it != null }.forEach { (section, list) ->
         item(key = "section-$section") { SectionTitle(section!!) }
-        items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }) }
+        items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }, modifier = Modifier.animateItem()) }
     }
 }
 
@@ -245,8 +248,9 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
     val dusk = LocalDusk.current
     val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.30f) else mix(tint, Color.White, 0.22f)
     val haptic = rememberHaptic()
+    val press = remember { MutableInteractionSource() }
     Box(
-        modifier.fillMaxSize().background(ground).clickable { haptic(Haptic.TAP); onClick() }.padding(16.dp).testTag("tile.${bot.name}"),
+        modifier.fillMaxSize().pressScale(press, 0.96f).background(ground).clickable(press, LocalIndication.current) { haptic(Haptic.TAP); onClick() }.padding(16.dp).testTag("tile.${bot.name}"),
     ) {
         PixelSprite(bot.body, tint, Modifier.size(56.dp).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
         if (bot.unread) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
@@ -259,13 +263,14 @@ private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCl
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false) {
+fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false, modifier: Modifier = Modifier) {
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
-    Box {
+    val press = remember { MutableInteractionSource() }
+    Box(modifier.pressScale(press, 0.98f)) {
     Row(
         Modifier.fillMaxWidth()
-            .combinedClickable(onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .combinedClickable(press, LocalIndication.current, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
             .padding(horizontal = 20.dp, vertical = if (dense) 8.dp else 10.dp).testTag("row.${bot.name}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -346,7 +351,7 @@ private fun LazyListScope.ink(state: WorkspaceState, bots: List<Bot>, open: (Bot
     item { Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { NewBotPill(create) } }
     bots.forEachIndexed { index, bot ->
         item(key = bot.id) {
-            Column {
+            Column(Modifier.animateItem()) {
                 if (index > 0) Box(Modifier.padding(start = 74.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
                 BotRow(bot, state, onClick = { open(bot) }, dense = true)
             }

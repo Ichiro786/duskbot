@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonObject
@@ -81,6 +83,7 @@ class Workspace(
         private set
     private var loop: Job? = null
     private val retryNow = Channel<Unit>(Channel.CONFLATED)
+    private val restart = Channel<Unit>(Channel.CONFLATED)
     private var cursor: String? = null
     private val clearing = mutableMapOf<String, Job>()
 
@@ -90,6 +93,18 @@ class Workspace(
     }
 
     fun retry() { retryNow.trySend(Unit) }
+
+    /** The phone's network came back or changed: try at once, and drop a live stream that may be bound to the old network. */
+    fun nudge(networkChanged: Boolean) {
+        when (_state.value.link) {
+            is Link.Offline -> retryNow.trySend(Unit)
+            is Link.Online -> if (networkChanged) {
+                retryNow.trySend(Unit)
+                restart.trySend(Unit)
+            }
+            Link.Connecting, Link.Removed -> Unit
+        }
+    }
 
     fun stop() {
         loop?.cancel()
@@ -119,7 +134,7 @@ class Workspace(
                     )
                     if (next != place) { saved = saved.copy(place = next); remember(saved) }
                 }
-                listen(connected.client)
+                listenUntilRestart(connected.client)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpError) {
@@ -174,6 +189,20 @@ class Workspace(
         val firstFresh = fresh.firstOrNull()?.id ?: return bot
         val kept = older.takeWhile { it.id != firstFresh }.filter { o -> fresh.none { it.id == o.id } && !o.id.startsWith(LOCAL) }
         return bot.copy(messages = if (fresh.any { f -> older.any { it.id == f.id } }) kept + fresh else fresh, hasMore = if (kept.isNotEmpty()) previous.hasMore else bot.hasMore)
+    }
+
+    private suspend fun listenUntilRestart(client: WorkspaceClient) {
+        while (restart.tryReceive().isSuccess) Unit
+        coroutineScope {
+            val listening = async { listen(client) }
+            select<Unit> {
+                listening.onAwait { }
+                restart.onReceive {
+                    listening.cancel()
+                    throw java.io.IOException("The network changed")
+                }
+            }
+        }
     }
 
     private suspend fun listen(client: WorkspaceClient) {

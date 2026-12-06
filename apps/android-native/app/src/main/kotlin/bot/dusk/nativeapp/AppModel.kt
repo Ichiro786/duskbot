@@ -1,6 +1,11 @@
 package bot.dusk.nativeapp
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import android.os.Build
 import android.provider.Settings.Global
 import androidx.lifecycle.AndroidViewModel
@@ -66,7 +71,27 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun takeShared(): String? = _shared.value.also { _shared.value = null }
     fun opened() { _open.resetReplayCache() }
 
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        private var current: Network? = null
+
+        override fun onAvailable(network: Network) {
+            val changed = current != null && current != network
+            current = network
+            _workspace.value?.nudge(networkChanged = changed)
+        }
+
+        override fun onLost(network: Network) {
+            if (current == network) current = null
+        }
+    }
+    private val foreground = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) { _workspace.value?.nudge(networkChanged = false) }
+    }
+
     init {
+        runCatching { connectivity?.registerDefaultNetworkCallback(network) }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(foreground)
         viewModelScope.launch {
             val contents = vault.read()
             _vault.value = contents
@@ -181,6 +206,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        runCatching { connectivity?.unregisterNetworkCallback(network) }
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(foreground)
         _workspace.value?.stop()
     }
 }

@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,6 +55,16 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.SideEffect
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -311,8 +320,21 @@ fun TypingDots(color: Color, dot: Int = 8) {
     val still = LocalDusk.current.reducedMotion
     Row(horizontalArrangement = Arrangement.spacedBy((dot * 0.6f).dp), modifier = Modifier.padding(vertical = (dot * 0.75f).dp)) {
         repeat(3) { index ->
-            val alpha by transition.animateFloat(0.25f, 1f, infiniteRepeatable(tween(520, delayMillis = index * 140), RepeatMode.Reverse), label = "dot$index")
-            Box(Modifier.size(dot.dp).background(color.copy(alpha = if (still) 0.6f else alpha), CircleShape))
+            val lift by transition.animateFloat(
+                0f, 0f,
+                infiniteRepeatable(keyframes {
+                    durationMillis = 1_150
+                    0f at index * 150 using FastOutSlowInEasing
+                    1f at index * 150 + 260 using FastOutSlowInEasing
+                    0f at index * 150 + 560
+                }),
+                label = "dot$index",
+            )
+            Box(
+                Modifier.size(dot.dp)
+                    .graphicsLayer { translationY = if (still) 0f else -lift * dot.dp.toPx() * 0.75f }
+                    .background(color.copy(alpha = if (still) 0.6f else 0.4f + 0.6f * lift), CircleShape),
+            )
         }
     }
 }
@@ -332,6 +354,7 @@ fun Bubble(
     onRetry: (Message) -> Unit,
     onDiscard: (Message) -> Unit,
     highlighted: Boolean,
+    revealFrom: Int? = null,
 ) {
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
@@ -351,8 +374,9 @@ fun Bubble(
         if (split.files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 4.dp)) {
             split.files.forEach { file -> FileChip(file.name) { onDownload(message, file) } }
         }
-        val text = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
-        if (text.isNotBlank()) {
+        val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
+        val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full
+        if (full.isNotBlank()) {
             val flat = dusk.preset != Preset.Amoled && !mine
             val background = when {
                 highlighted -> scheme.tertiaryContainer
@@ -361,40 +385,52 @@ fun Bubble(
                 else -> dusk.botBubble
             }
             val ink = when { highlighted -> scheme.onTertiaryContainer; mine -> dusk.onUserBubble; else -> dusk.onBotBubble }
-            Box(
-                Modifier
-                    .widthIn(max = if (flat) 640.dp else 320.dp)
-                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp))
-                    .background(background)
-                    .combinedClickable(onClick = {}, onLongClick = { onLong(message) })
-                    .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
-            ) {
-                if (mine) Text(inline(text, ink), style = MaterialTheme.typography.bodyLarge, color = ink)
-                else MarkdownText(text, ink)
+            val ground by animateColorAsState(background, tween(360), label = "bubble")
+            val sending by animateFloatAsState(if (pending && !failed) 1f else 0f, tween(240), label = "sending")
+            Row(verticalAlignment = Alignment.Bottom) {
+                if (mine && sending > 0f) Icon(
+                    Icons.Rounded.Schedule, "Sending…",
+                    Modifier.padding(end = 6.dp, bottom = 6.dp).size(14.dp).graphicsLayer { alpha = sending * 0.7f }.testTag("bubble.sending"),
+                    tint = scheme.onSurfaceVariant,
+                )
+                Box(
+                    Modifier
+                        .widthIn(max = if (flat) 640.dp else 320.dp)
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = if (mine) 24.dp else 8.dp, bottomEnd = if (mine) 8.dp else 24.dp))
+                        .background(ground)
+                        .combinedClickable(onClick = {}, onLongClick = { onLong(message) })
+                        .padding(horizontal = if (flat) 8.dp else 16.dp, vertical = 11.dp),
+                ) {
+                    if (mine) Text(inline(text, ink), style = MaterialTheme.typography.bodyLarge, color = ink)
+                    else MarkdownText(text, ink)
+                }
             }
         }
         if (pending && failed) Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Not sent", style = MaterialTheme.typography.labelMedium, color = scheme.error)
             TextButton(onClick = { onRetry(message) }) { Text("Retry") }
             TextButton(onClick = { onDiscard(message) }) { Text("Discard") }
-        } else if (pending) Text("Sending…", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp, end = 6.dp))
+        }
     }
 }
 
 @Composable
-fun LiveBubble(text: String?, body: String?, color: String?) {
+fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> Unit = {}, modifier: Modifier = Modifier) {
     val dusk = LocalDusk.current
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
+    val shown = rememberReveal(text.orEmpty())
+    SideEffect { onShown(shown.length) }
+    Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
                 .background(if (dusk.preset != Preset.Amoled) Color.Transparent else dusk.botBubble)
+                .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
-            if (text.isNullOrBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (shown.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Working)
                 Spacer(Modifier.width(10.dp))
                 TypingDots(dusk.onBotBubble)
-            } else MarkdownText(text, dusk.onBotBubble)
+            } else MarkdownText(shown, dusk.onBotBubble)
         }
     }
 }

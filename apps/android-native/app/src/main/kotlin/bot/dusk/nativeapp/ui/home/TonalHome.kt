@@ -41,6 +41,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import bot.dusk.nativeapp.ui.common.pressScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -178,7 +181,7 @@ fun LazyListScope.tonalHome(
     if (rows.isNotEmpty()) item(key = "chats-gap") { Spacer(Modifier.height(10.dp)) }
     rows.forEachIndexed { index, row ->
         item(key = keys[index]) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 1.dp)) { row(index == 0, index == rows.lastIndex) }
+            Box(Modifier.animateItem().padding(horizontal = 12.dp, vertical = 1.dp)) { row(index == 0, index == rows.lastIndex) }
         }
     }
 }
@@ -197,9 +200,10 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     val tint = BotColors.of(bot.color)
     val ground = if (dusk.dark) mix(tint, scheme.surface, 0.30f) else mix(tint, Color.White, 0.20f)
     var menu by remember { mutableStateOf(false) }
+    val press = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(20.dp))
-            .combinedClickable(role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+        Modifier.width(84.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
             .padding(vertical = 6.dp).testTag("tile.${bot.name}"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -244,10 +248,13 @@ private fun EntryRow(
 ) {
     val haptic = rememberHaptic()
     var menu by remember { mutableStateOf(false) }
-    Segment(top, bottom) {
+    val press = remember { MutableInteractionSource() }
+    Segment(top, bottom, Modifier.pressScale(press, 0.97f)) {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(
+                    interactionSource = press,
+                    indication = LocalIndication.current,
                     role = Role.Button,
                     onClick = { haptic(Haptic.TAP); when (entry) { is ChatEntry.OfBot -> open(entry.bot); is ChatEntry.OfRoom -> openRoom(entry.room) } },
                     onLongClick = if (entry is ChatEntry.OfBot) ({ haptic(Haptic.LONG); menu = true }) else null,

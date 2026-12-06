@@ -96,7 +96,7 @@ sealed interface Entry {
     val opensAt: Long?
 
     data class One(val message: Message, override val opensAt: Long?) : Entry {
-        override val key get() = message.id
+        override val key get() = message.sendId?.let { "send-$it" } ?: message.id
         override val first get() = message
     }
 
@@ -140,3 +140,17 @@ fun latestReply(newestFirst: List<Entry>): Message? {
     }
     return null
 }
+
+/** Moves [index] forward so a cut never splits a surrogate pair, a variation selector or an emoji joined with ZWJ. */
+fun safeCut(text: String, index: Int): Int {
+    var at = index.coerceIn(0, text.length)
+    while (at in 1 until text.length) {
+        val next = text[at]
+        val joined = next.isLowSurrogate() || next == '\u200D' || next in '\uFE00'..'\uFE0F' || text[at - 1] == '\u200D'
+        if (joined) at++ else break
+    }
+    return at
+}
+
+/** Characters per second for a reveal [backlog] characters behind: steady when close, quicker the further it lags. */
+fun revealSpeed(backlog: Int): Float = (backlog * 4.5f).coerceIn(55f, 1800f)
