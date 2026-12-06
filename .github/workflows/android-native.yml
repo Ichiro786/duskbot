@@ -201,16 +201,16 @@ jobs:
       - name: Report instrumentation failures
         if: failure()
         run: |
-          python3 tools/ci-annotate.py "instrumented tests" "$RUNNER_TEMP/emulator/instrument.txt"
-          python3 tools/ci-annotate.py --raw "emulator diagnostics" "$RUNNER_TEMP/emulator/diagnostics.txt"
-          { grep -iE "error|fail|refus|denied|status [45][0-9][0-9]" "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log; } | grep -viE "token|secret|dusk_sess|code=|link" | tail -60 > "$RUNNER_TEMP/fixture-errors.txt" || true
-          python3 tools/ci-annotate.py --raw "fixture errors" "$RUNNER_TEMP/fixture-errors.txt"
           page="$RUNNER_TEMP/emulator/shots/failed-browser-page.png"
           if [ -f "$page" ]; then
             echo "::group::The bot's browser page when the browser step failed (PNG, base64)"
             base64 -w 1000 "$page"
             echo "::endgroup::"
           fi
+          python3 tools/ci-annotate.py "instrumented tests" "$RUNNER_TEMP/emulator/instrument.txt"
+          python3 tools/ci-annotate.py --raw "emulator diagnostics" "$RUNNER_TEMP/emulator/diagnostics.txt"
+          { grep -iE "error|fail|refus|denied|status [45][0-9][0-9]" "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log; } | grep -viE "token|secret|dusk_sess|code=|link" | tail -60 > "$RUNNER_TEMP/fixture-errors.txt" || true
+          python3 tools/ci-annotate.py --raw "fixture errors" "$RUNNER_TEMP/fixture-errors.txt"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
