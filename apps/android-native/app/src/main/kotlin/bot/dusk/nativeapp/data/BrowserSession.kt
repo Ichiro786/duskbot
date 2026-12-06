@@ -28,8 +28,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
@@ -88,7 +86,6 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
     private var resume: String? = null
     @Volatile private var batch = 1
     @Volatile private var heardAt = 0L
-    private val lock = Mutex()
     private val queue = mutableListOf<JsonObject>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val panel = MutableStateFlow<Pair<Int, Int>?>(null)
@@ -158,7 +155,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                 Ended(true, (e as? HttpError)?.let { "The workspace answered ${it.status}" } ?: e.message)
             }
             viewerId = null
-            lock.withLock { queue.clear() }
+            synchronized(queue) { queue.clear() }
             _view.update { it.copy(controller = Controller.Unclaimed, dialog = null) }
             if (ended.asleep) { _view.update { it.copy(status = LiveStatus.Asleep) }; return }
             if (!ended.retryable) { _view.update { it.copy(status = LiveStatus.Stopped(ended.reason ?: "The browser closed")) }; return }
@@ -279,10 +276,8 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
             _notices.tryEmit(if (_view.value.controller == Controller.AnotherViewer) "Someone else is using this browser" else "Take control to use the page")
             return false
         }
-        scope.launch {
-            lock.withLock { BrowserInput.coalesce(queue, body) }
-            wake.trySend(Unit)
-        }
+        synchronized(queue) { BrowserInput.coalesce(queue, body) }
+        wake.trySend(Unit)
         return true
     }
 
@@ -293,14 +288,14 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
         for (signal in wake) {
             while (true) {
                 val id = viewerId ?: break
-                val next = lock.withLock { BrowserInput.take(queue, batch) } ?: break
+                val next = synchronized(queue) { BrowserInput.take(queue, batch) } ?: break
                 val client = workspace.client ?: break
                 try {
                     val reply = client.browserAction(botId, id, next)
                     reply?.str("notice")?.takeIf { it.isNotEmpty() }?.let { _notices.tryEmit(it) }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
                     _notices.tryEmit(reason(e))
-                    lock.withLock { queue.clear() }
+                    synchronized(queue) { queue.clear() }
                     break
                 }
             }

@@ -163,6 +163,21 @@ object BrowserInput {
     private fun JsonObject.dbl(key: String) = (this[key] as? JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0
 }
 
+/** What changed between two states of the typing field: keys to erase, then text to type; [restart] when the field should start over. */
+data class TypedEdit(val erased: Int, val typed: String, val restart: Boolean)
+
+/**
+ * The field keeps what the keyboard composes, so the keyboard can revise a word, and only the difference is sent to the
+ * page. Its leading [sentinel] lets a delete on an empty field still arrive; deleting it erases one key on the page.
+ */
+fun typedEdit(before: String, after: String, sentinel: String): TypedEdit {
+    if (after == before) return TypedEdit(0, "", false)
+    if (!after.startsWith(sentinel)) return TypedEdit((before.length - after.length).coerceAtLeast(1), "", true)
+    val same = before.commonPrefixWith(after).length.coerceAtLeast(sentinel.length)
+    val typed = after.substring(same)
+    return TypedEdit(before.length - same, typed, '\n' in typed)
+}
+
 /** The JPEG's own size, read from its start-of-frame marker; null for anything else. */
 fun jpegSize(bytes: ByteArray): Pair<Int, Int>? {
     if (bytes.size < 4 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte()) return null

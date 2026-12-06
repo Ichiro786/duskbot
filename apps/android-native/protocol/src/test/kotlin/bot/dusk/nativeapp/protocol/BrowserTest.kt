@@ -86,4 +86,15 @@ class BrowserTest {
         assertEquals("https://www.google.com/search?q=pixel+art+cats", addressTarget("pixel art cats"))
         assertEquals(null, addressTarget("   "))
     }
+
+    @Test fun theTypingFieldSendsOnlyWhatChanged() {
+        val s = " "
+        assertEquals(TypedEdit(0, "pixel art", false), typedEdit(s, " pixel art", s))
+        assertEquals(TypedEdit(0, "", false), typedEdit(" pixel art", " pixel art", s), "the same text delivered twice types nothing")
+        assertEquals(TypedEdit(0, "l", false), typedEdit(" pixe", " pixel", s))
+        assertEquals(TypedEdit(1, "t", false), typedEdit(" pixel arr", " pixel art", s), "a revised word erases back to where it differs")
+        assertEquals(TypedEdit(1, "", false), typedEdit(" pixel", " pixe", s))
+        assertEquals(TypedEdit(1, "", true), typedEdit(s, "", s), "deleting the sentinel erases one key on the page and starts over")
+        assertEquals(TypedEdit(0, "go\n", true), typedEdit(s, " go\n", s))
+    }
 }

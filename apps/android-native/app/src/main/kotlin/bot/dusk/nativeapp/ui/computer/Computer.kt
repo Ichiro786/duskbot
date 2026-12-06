@@ -131,6 +131,7 @@ import bot.dusk.nativeapp.protocol.Bot
 import bot.dusk.nativeapp.protocol.BrowserInput
 import bot.dusk.nativeapp.protocol.Controller
 import bot.dusk.nativeapp.protocol.START_PAGE
+import bot.dusk.nativeapp.protocol.typedEdit
 import bot.dusk.nativeapp.protocol.addressTarget
 import bot.dusk.nativeapp.ui.LocalSnackbar
 import bot.dusk.nativeapp.ui.avatar.PixelSprite
@@ -683,18 +684,13 @@ private fun KeyLine(session: BrowserSession, onClose: () -> Unit) {
         BasicTextField(
             value,
             onValueChange = { next ->
-                val text = next.text
-                when {
-                    text.isEmpty() -> session.inputs(BrowserInput.key(BrowserInput.Key.Backspace))
-                    text.length > 1 -> {
-                        val typed = text.drop(1)
-                        typed.split('\n').forEachIndexed { index, part ->
-                            if (index > 0) session.inputs(BrowserInput.key(BrowserInput.Key.Enter))
-                            if (part.isNotEmpty()) session.inputs(BrowserInput.text(part))
-                        }
-                    }
+                val edit = typedEdit(value.text, next.text, sentinel)
+                repeat(edit.erased) { session.inputs(BrowserInput.key(BrowserInput.Key.Backspace)) }
+                edit.typed.split('\n').forEachIndexed { index, part ->
+                    if (index > 0) session.inputs(BrowserInput.key(BrowserInput.Key.Enter))
+                    if (part.isNotEmpty()) session.inputs(BrowserInput.text(part))
                 }
-                value = TextFieldValue(sentinel, TextRange(1))
+                value = if (edit.restart || (next.composition == null && next.text.length > 64)) TextFieldValue(sentinel, TextRange(1)) else next
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onSend = { session.inputs(BrowserInput.key(BrowserInput.Key.Enter)) }),

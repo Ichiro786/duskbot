@@ -106,6 +106,46 @@ class InteropTest {
         client.transport.close()
     }
 
+    /** Typing and Return reach the focused field of a real page once each: Google's search box, through the phone's client. */
+    @Test fun typingReachesThePage() = runBlocking {
+        val f = fixture
+        assumeTrue("no fixture", f != null)
+        assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
+        val client = Connector(companion(f).place, companion(f).token, null).connect().client
+        val botId = f.str("botId")!!
+        val events = kotlinx.coroutines.channels.Channel<LiveEvent>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val stream = launch(kotlinx.coroutines.Dispatchers.IO) { client.browserLive(botId, 412, 700, null, null).collect { events.send(it) } }
+        var viewer = ""
+        var titles = listOf<String>()
+        suspend fun watch(what: String, ok: () -> Boolean) {
+            while (!ok()) {
+                when (val event = events.receive()) {
+                    is LiveEvent.Ready -> viewer = event.viewerId
+                    is LiveEvent.Tabs -> titles = event.tabs.filter { it.active }.map { it.title }
+                    is LiveEvent.Frame -> if (viewer.isNotEmpty()) launch { client.browserAction(botId, viewer, kotlinx.serialization.json.buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
+                    is LiveEvent.Failed -> error("$what: the browser failed: ${event.message}")
+                    else -> Unit
+                }
+            }
+        }
+        suspend fun until(what: String, ms: Long = 60_000, ok: () -> Boolean) {
+            kotlinx.coroutines.withTimeoutOrNull(ms) { watch(what, ok) } ?: throw AssertionError("$what; the tab reads $titles")
+        }
+        until("ready") { viewer.isNotEmpty() }
+        client.browserAction(botId, viewer, BrowserInput.simple("take"))
+        client.browserAction(botId, viewer, BrowserInput.navigate(START_PAGE))
+        until("the start page") { titles.any { it == "Google" } }
+        kotlinx.coroutines.delay(2_000)
+        BrowserInput.text("duskinterop").forEach { client.browserAction(botId, viewer, it) }
+        kotlinx.coroutines.delay(1_000)
+        BrowserInput.key(BrowserInput.Key.Enter).forEach { client.browserAction(botId, viewer, it) }
+        until("Return searched for what was typed") { titles.any { "duskinterop" in it } }
+        assertTrue(titles.none { "duskinteropduskinterop" in it }, "the text went in once: $titles")
+        client.browserAction(botId, viewer, BrowserInput.simple("release"))
+        stream.cancel()
+        client.transport.close()
+    }
+
     @Test fun typedCodeOverTheRelay() = runBlocking {
         val f = fixture
         assumeTrue("no fixture", f != null)
