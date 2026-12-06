@@ -90,7 +90,7 @@ fun SearchScreen(model: AppModel, onBack: () -> Unit, open: (SearchHit) -> Unit)
 
     Column(Modifier.fillMaxSize().imePadding().testTag("search")) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+            GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.testTag("back"))
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(horizontal = 18.dp, vertical = 13.dp)) {
                 if (query.isEmpty()) Text("Search every conversation", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)

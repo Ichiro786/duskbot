@@ -47,7 +47,8 @@ class JourneyTest {
     }
 
     private fun back() {
-        tag("back").performClick()
+        Espresso.closeSoftKeyboard()
+        Espresso.pressBack()
         rule.waitForIdle()
     }
 
