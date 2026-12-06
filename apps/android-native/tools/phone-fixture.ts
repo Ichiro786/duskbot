@@ -73,12 +73,22 @@ async function pairing(body: unknown, wantRelay: boolean) {
   throw new Error("no pairing");
 }
 const relayPairing = await pairing({}, true);
-const companionPairing = await pairing({ companion: [{ url: companion, kind: "lan", priority: 30 }] }, false);
+// an emulator reaches the computer it runs on at 10.0.2.2
+const phoneHost = process.env.PHONE_HOST;
+const companionUrl = phoneHost ? companion.replace("127.0.0.1", phoneHost) : companion;
+const companionPairing = await pairing({ companion: [{ url: companionUrl, kind: "lan", priority: 30 }] }, false);
 
+await owner("POST", `/api/bots/${botId}/messages`, { text: "Say hello in one short sentence.", sendId: crypto.randomUUID() });
+for (const [name, color, mascotBody, pinned] of [["Quill", "purple", "drip", true], ["Tally", "green", "loaf", true], ["Nova", "blue", "boxo", false]] as const) {
+  const made = await owner("POST", "/api/bots", { name, color, mascotBody });
+  if (pinned && made.body?.bot?.id) await owner("PATCH", `/api/bots/${made.body.bot.id}`, { pinned: true });
+}
+await owner("PATCH", `/api/bots/${botId}`, { pinned: true });
 writeFileSync(out, JSON.stringify({
   harness, relayBase, companion, botId,
   relay: { link: relayPairing.link, code: relayPairing.code ?? null },
   companionLink: companionPairing.link,
 }, null, 2));
+if (process.env.LINK_OUT) writeFileSync(process.env.LINK_OUT, companionPairing.link);
 console.log(`phone fixture ready: ${out}`);
 await new Promise(() => {});

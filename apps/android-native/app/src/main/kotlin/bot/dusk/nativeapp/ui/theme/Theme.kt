@@ -1,0 +1,209 @@
+package bot.dusk.nativeapp.ui.theme
+
+import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import bot.dusk.nativeapp.R
+import bot.dusk.nativeapp.data.Appearance
+import bot.dusk.nativeapp.data.Preset
+import bot.dusk.nativeapp.data.ThemeMode
+
+@Immutable
+data class DuskTokens(
+    val preset: Preset,
+    val dark: Boolean,
+    val black: Boolean,
+    val userBubble: Color,
+    val onUserBubble: Color,
+    val botBubble: Color,
+    val onBotBubble: Color,
+    val glassTint: Color,
+    val glassBorder: Color,
+    val glassShadow: Color,
+    val haptics: Boolean,
+    val reducedMotion: Boolean,
+)
+
+val LocalDusk = staticCompositionLocalOf {
+    DuskTokens(Preset.Amoled, true, true, Color.DarkGray, Color.White, Color.Black, Color.White, Color.Black, Color.White, Color.Black, true, false)
+}
+
+/** The desktop's bot palette (src/lib/bot-colors), with its older names. */
+object BotColors {
+    private val palette = mapOf(
+        "blue" to Color(0xFF286EF9), "purple" to Color(0xFF894EF0), "violet" to Color(0xFF894EF0),
+        "pink" to Color(0xFFF12B93), "coral" to Color(0xFFF75E51), "orange" to Color(0xFFFB7C01),
+        "tangerine" to Color(0xFFFB7C01), "yellow" to Color(0xFFE5A915), "sun" to Color(0xFFE5A915),
+        "green" to Color(0xFF10A760), "emerald" to Color(0xFF10A760), "teal" to Color(0xFF26CB96),
+        "mint" to Color(0xFF26CB96), "cyan" to Color(0xFF04A2ED), "sky" to Color(0xFF04A2ED),
+        "red" to Color(0xFFEF3A3F), "brown" to Color(0xFFA8672F), "silver" to Color(0xFFA3AAB3),
+        "chrome" to Color(0xFFB3BAC4),
+    )
+    val choices = listOf("blue", "purple", "pink", "coral", "orange", "yellow", "green", "teal", "cyan", "red", "brown", "silver")
+
+    fun of(name: String?): Color {
+        val key = name?.lowercase() ?: return palette.getValue("blue")
+        palette[key]?.let { return it }
+        if (key.startsWith("#") && (key.length == 7 || key.length == 9)) runCatching { return Color(android.graphics.Color.parseColor(key)) }
+        return palette.getValue("blue")
+    }
+}
+
+private fun amoled(base: ColorScheme): ColorScheme = base.copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = base.surfaceContainerLowest.takeIf { it != Color.Black } ?: Color(0xFF0B0B0C),
+    surfaceContainer = base.surfaceContainerLow,
+    surfaceContainerHigh = base.surfaceContainer,
+    surfaceContainerHighest = base.surfaceContainerHigh,
+)
+
+private fun ink(base: ColorScheme, dark: Boolean): ColorScheme = if (!dark) base.copy(
+    primary = Color(0xFF18181B), onPrimary = Color(0xFFFAFAFA),
+    primaryContainer = Color(0xFFE4E4E8), onPrimaryContainer = Color(0xFF18181B),
+    secondaryContainer = Color(0xFFEBEBEE), onSecondaryContainer = Color(0xFF18181B),
+    background = Color(0xFFFBFBFC), surface = Color(0xFFFBFBFC), surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFF6F6F8),
+    surfaceContainer = Color(0xFFF1F1F3), surfaceContainerHigh = Color(0xFFEBEBEE), surfaceContainerHighest = Color(0xFFE4E4E8),
+    onSurface = Color(0xFF151518), onBackground = Color(0xFF151518), onSurfaceVariant = Color(0xFF6B6B73),
+    outline = Color(0xFF9A9AA3), outlineVariant = Color(0xFFE1E1E6),
+) else base.copy(
+    primary = Color(0xFFFAFAFA), onPrimary = Color(0xFF18181B),
+    primaryContainer = Color(0xFF2A2A2E), onPrimaryContainer = Color(0xFFFAFAFA),
+    secondaryContainer = Color(0xFF26262A), onSecondaryContainer = Color(0xFFF4F4F5),
+    background = Color(0xFF0E0E10), surface = Color(0xFF0E0E10), surfaceBright = Color(0xFF2A2A2E),
+    surfaceContainerLowest = Color(0xFF09090B), surfaceContainerLow = Color(0xFF141417),
+    surfaceContainer = Color(0xFF18181B), surfaceContainerHigh = Color(0xFF1F1F23), surfaceContainerHighest = Color(0xFF27272B),
+    onSurface = Color(0xFFF2F2F4), onBackground = Color(0xFFF2F2F4), onSurfaceVariant = Color(0xFFA1A1AA),
+    outline = Color(0xFF6B6B73), outlineVariant = Color(0xFF2A2A2E),
+)
+
+@Composable
+fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val systemDark = isSystemInDarkTheme()
+    val skin = appearance.skin?.let(Skins::of)
+    val dark = skin?.dark ?: when (appearance.mode) {
+        ThemeMode.System -> systemDark
+        ThemeMode.Light -> false
+        ThemeMode.Dark, ThemeMode.Black -> true
+    }
+    val black = dark && skin == null && (appearance.mode == ThemeMode.Black || appearance.preset == Preset.Amoled && appearance.mode != ThemeMode.Dark)
+    val dynamic = appearance.materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    var scheme = when {
+        skin != null -> skin.scheme
+        dynamic -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        appearance.preset == Preset.Amoled -> if (dark) FallbackSchemes.warmDark else FallbackSchemes.warmLight
+        appearance.preset == Preset.Ink -> if (dark) FallbackSchemes.inkDark else FallbackSchemes.inkLight
+        else -> if (dark) FallbackSchemes.tonalDark else FallbackSchemes.tonalLight
+    }
+    if (skin == null && appearance.preset == Preset.Ink) scheme = ink(scheme, dark)
+    if (black) scheme = amoled(scheme)
+
+    val tokens = when {
+        skin != null -> DuskTokens(appearance.preset, dark, false, skin.userBubble, skin.onUserBubble, scheme.surfaceContainer, scheme.onSurface,
+            scheme.surfaceContainer.copy(alpha = 0.72f), scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
+            appearance.haptics, appearance.reducedMotion)
+        appearance.preset == Preset.Ink -> DuskTokens(appearance.preset, dark, black,
+            if (dark) Color(0xFF2A2A2E) else Color(0xFF18181B), if (dark) Color(0xFFF4F4F5) else Color(0xFFFAFAFA),
+            Color.Transparent, scheme.onSurface,
+            scheme.surface.copy(alpha = 0.78f), scheme.onSurface.copy(alpha = if (dark) 0.12f else 0.08f), Color.Black.copy(alpha = if (dark) 0.8f else 0.18f),
+            appearance.haptics, appearance.reducedMotion)
+        appearance.preset == Preset.Amoled -> DuskTokens(appearance.preset, dark, black,
+            if (dark) scheme.primaryContainer else scheme.primary, if (dark) scheme.onPrimaryContainer else scheme.onPrimary,
+            if (black) Color(0xFF141416) else scheme.surfaceContainerHigh, scheme.onSurface,
+            (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f),
+            scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
+            appearance.haptics, appearance.reducedMotion)
+        else -> DuskTokens(appearance.preset, dark, black,
+            scheme.primary, scheme.onPrimary, scheme.surfaceContainerHigh, scheme.onSurface,
+            (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainer).copy(alpha = if (dark) 0.62f else 0.70f),
+            scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.07f), Color.Black.copy(alpha = if (dark) 0.8f else 0.28f),
+            appearance.haptics, appearance.reducedMotion)
+    }
+
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDusk provides tokens,
+        LocalDensity provides Density(density.density, density.fontScale * appearance.textScale),
+    ) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            typography = DuskType.typography,
+            shapes = DuskShapes,
+            motionScheme = if (appearance.reducedMotion) MotionScheme.standard() else MotionScheme.expressive(),
+            content = content,
+        )
+    }
+}
+
+fun mix(top: Color, bottom: Color, amount: Float): Color = lerp(bottom, top, amount).copy(alpha = 1f).compositeOver(bottom)
+
+val DuskShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
+
+object DuskType {
+    private fun flex(weight: Int, round: Float = 0f) = Font(
+        R.font.google_sans_flex,
+        weight = FontWeight(weight),
+        variationSettings = FontVariation.Settings(FontVariation.weight(weight), FontVariation.Setting("ROND", round)),
+    )
+
+    val sans = FontFamily(flex(300), flex(400), flex(500), flex(600), flex(700), flex(800))
+    val rounded = FontFamily(flex(400, 100f), flex(500, 100f), flex(600, 100f), flex(700, 100f))
+    val mono = FontFamily(Font(R.font.jetbrains_mono, FontWeight.Normal), Font(R.font.jetbrains_mono, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))))
+
+    private fun style(size: Int, line: Int, weight: Int, family: FontFamily = sans, tracking: Float = 0f) =
+        TextStyle(fontFamily = family, fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), letterSpacing = tracking.sp)
+
+    val typography = Typography(
+        displayLarge = style(57, 64, 400, rounded),
+        displayMedium = style(45, 52, 400, rounded),
+        displaySmall = style(36, 44, 500, rounded),
+        headlineLarge = style(32, 40, 600, rounded),
+        headlineMedium = style(28, 36, 600, rounded),
+        headlineSmall = style(24, 32, 600, rounded),
+        titleLarge = style(22, 28, 600),
+        titleMedium = style(16, 24, 600, tracking = 0.1f),
+        titleSmall = style(14, 20, 600, tracking = 0.1f),
+        bodyLarge = style(16, 24, 400),
+        bodyMedium = style(14, 20, 400),
+        bodySmall = style(12, 16, 400),
+        labelLarge = style(14, 20, 600, tracking = 0.1f),
+        labelMedium = style(12, 16, 600, tracking = 0.4f),
+        labelSmall = style(11, 16, 600, tracking = 0.4f),
+    )
+}
