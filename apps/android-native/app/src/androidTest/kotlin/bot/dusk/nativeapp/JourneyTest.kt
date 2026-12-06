@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.dusk.nativeapp.ui.chat.ComposerTags
@@ -67,6 +68,7 @@ class JourneyTest {
 
     private fun walk() {
         val model = ViewModelProvider(rule.activity)[AppModel::class.java]
+        if (has("pair.landing")) saveShot("00-pair")
         rule.runOnUiThread { model.handleLink(link!!) }
         await("home", 60_000)
         rule.waitUntil(60_000) { has("tile.Rivet") }
@@ -98,6 +100,21 @@ class JourneyTest {
         }
         assertTrue("the send failed", rule.onAllNodes(hasText("Not sent")).fetchSemanticsNodes().isEmpty())
         saveShot("04-chat-sent-amoled")
+        Espresso.closeSoftKeyboard()
+        tag("chat.header").performClick()
+        await("profile")
+        saveShot("11-profile")
+        back()
+        await("chat")
+        back()
+        await("home")
+
+        tag("home.search").performClick()
+        await("search")
+        tag("search.field").performTextInput("hello")
+        rule.waitUntil(30_000) { has("search.hit") }
+        Espresso.closeSoftKeyboard()
+        saveShot("12-search")
         back()
         await("home")
 
