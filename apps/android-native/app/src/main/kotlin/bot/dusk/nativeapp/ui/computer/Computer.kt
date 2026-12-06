@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.computer
 
+import bot.dusk.nativeapp.ui.common.GlassSheet
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -486,7 +487,7 @@ private fun Pill(label: String, enabled: Boolean, strong: Boolean, onClick: () -
 /** For a bot whose computer has its own screen (a VM, or a Cloud's own desktop): what it is, and its browser when it has one. */
 @Composable
 fun ComputerSheet(bot: Bot, cloudHome: Boolean, onDismiss: () -> Unit, watchBrowser: () -> Unit) {
-    bot.dusk.nativeapp.ui.common.GlassSheet(onDismiss, tag = "computer.sheet") { sheet ->
+    GlassSheet(onDismiss, tag = "computer.sheet") { sheet ->
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PixelSprite(bot.body, BotColors.of(bot.color), Modifier.size(36.dp))

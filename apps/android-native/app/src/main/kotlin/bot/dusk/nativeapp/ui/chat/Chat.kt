@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -116,6 +115,7 @@ import bot.dusk.nativeapp.protocol.Message
 import bot.dusk.nativeapp.protocol.Task
 import bot.dusk.nativeapp.ui.LocalSnackbar
 import bot.dusk.nativeapp.ui.avatar.BotAvatar
+import bot.dusk.nativeapp.ui.common.GlassSheet
 import bot.dusk.nativeapp.ui.common.ConnectionBanner
 import bot.dusk.nativeapp.ui.common.Empty
 import bot.dusk.nativeapp.ui.common.GlassIconButton
@@ -441,6 +441,7 @@ private fun Conversation(
         viewing?.let { path -> ImageViewer(ws, path) { viewing = null } }
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
         if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId) })
+        if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
     }
 
     deleting?.let { message ->
@@ -457,7 +458,6 @@ private fun Conversation(
         )
     }
 
-    if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -482,12 +482,12 @@ private fun TasksSheet(ws: Workspace, bot: Bot, onDismiss: () -> Unit) {
     var renaming by remember { mutableStateOf<Task?>(null) }
     var deleting by remember { mutableStateOf<Task?>(null) }
     val tasks = remember(bot.tasks) { bot.tasks.filter { !it.hidden && !it.archived }.sortedWith(compareByDescending<Task> { it.pinned }.thenByDescending { it.updatedAt }) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    GlassSheet(onDismiss, tag = "tasks") { sheet ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Conversations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            TextButton(onClick = { ws.newTask(bot.id); onDismiss() }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("New") }
+            TextButton(onClick = { sheet.close { ws.newTask(bot.id) } }) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("New") }
         }
-        LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).padding(bottom = 16.dp)) {
             items(tasks, key = { it.threadId }) { task ->
                 val current = task.threadId == bot.threadId
                 ListItem(
@@ -499,8 +499,8 @@ private fun TasksSheet(ws: Workspace, bot: Bot, onDismiss: () -> Unit) {
                             Icon(Icons.Rounded.Delete, "Delete", Modifier.clip(CircleShape).clickable { deleting = task }.padding(8.dp))
                         }
                     },
-                    colors = ListItemDefaults.colors(containerColor = if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent),
-                    modifier = Modifier.clickable { if (!current) ws.loadThread(bot.id, task.threadId); onDismiss() }.testTag("task"),
+                    colors = ListItemDefaults.colors(containerColor = if (current) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f) else Color.Transparent),
+                    modifier = Modifier.padding(horizontal = 8.dp).clip(RoundedCornerShape(20.dp)).clickable { sheet.close { if (!current) ws.loadThread(bot.id, task.threadId) } }.testTag("task"),
                 )
             }
         }

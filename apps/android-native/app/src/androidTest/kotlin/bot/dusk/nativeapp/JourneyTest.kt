@@ -143,6 +143,12 @@ class JourneyTest {
         saveShot("21-computer-amoled")
         back()
         await("chat")
+        tag("chat.tasks").performClick()
+        await("task")
+        Thread.sleep(700)
+        saveShot("26-conversations-amoled")
+        back()
+        rule.waitUntil(10_000) { !has("tasks") }
         tag("chat.header").performClick()
         await("profile")
         saveShot("11-profile")

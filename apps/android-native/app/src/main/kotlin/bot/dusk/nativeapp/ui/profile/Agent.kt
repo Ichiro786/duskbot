@@ -70,6 +70,7 @@ import bot.dusk.nativeapp.protocol.HttpError
 import bot.dusk.nativeapp.protocol.Instance
 import bot.dusk.nativeapp.protocol.ModelSelection
 import bot.dusk.nativeapp.protocol.Skill
+import bot.dusk.nativeapp.protocol.WorkspaceClient
 import bot.dusk.nativeapp.protocol.str
 import bot.dusk.nativeapp.ui.LocalSnackbar
 import bot.dusk.nativeapp.ui.common.Empty
@@ -117,7 +118,7 @@ private fun reason(e: Exception) = when (e) {
 }
 
 @Composable
-private fun <T> rememberLoad(ws: Workspace, key: Any, fetch: suspend (bot.dusk.nativeapp.protocol.WorkspaceClient) -> T): Pair<Load<T>, () -> Unit> {
+private fun <T> rememberLoad(ws: Workspace, key: Any, fetch: suspend (WorkspaceClient) -> T): Pair<Load<T>, () -> Unit> {
     var attempt by remember { mutableIntStateOf(0) }
     var load by remember(key) { mutableStateOf<Load<T>>(Load.Waiting) }
     LaunchedEffect(key, attempt, ws.client) {

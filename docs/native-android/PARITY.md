@@ -29,23 +29,23 @@ Verification column:
 | 14 | Chat | Partial | History with paging back, session labels, streaming, markdown (headings, lists, tasks, quotes, tables, code with highlighting and copy), tool steps folded into an expandable chip, stop, failed sends with retry and discard | Thinking blocks, digests, steer and queued messages | unit (markdown, timeline), emulator (history, send) |
 | 15 | Conversations per bot | Done | Switcher sheet, new, rename, delete, open from search or profile | | CI build only |
 | 16 | Rooms | Partial | Room transcript with speakers, send, stop | @mentions menu, member list | CI build only |
-| 17 | Message actions | Partial | Copy, reply, edit and resend (own messages), share, read aloud; copy, read aloud, share and more under the newest reply | Pin, react, regenerate, report, select text, swipe to reply | emulator (reply actions) |
-| 18 | Chat menu | Not built | | Find in chat, model picker, copy or share the chat | |
+| 17 | Message actions | Done | Hold a message: it lifts over a blurred, dimmed screen with a reaction bar (👍 👎 ❤️ 😂 🎉 👀, the set the server accepts) and the phone app's actions in its order: reply, copy, select text, share, read aloud, regenerate, edit (own), delete from here down (with the same confirmation), pin or unpin, report (mail to hello@dusk.bot). Links, code, images and files in the message add open, copy, share and save. Swipe right to reply, with haptics. Reaction chips under bubbles toggle. Pinned message bar jumps to the message. Works in all three conversation styles | A hold menu on tool steps (a tap still opens their detail) | unit (`MessageActsTest`), emulator (hold menu, reaction) |
+| 18 | Chat menu | Partial | Model and thinking level from the bot's profile; "Watch its computer" | Find in chat, copy or share the whole chat | emulator (model page) |
 | 19 | Composer | Partial | Draft per conversation, dictation (RecognizerIntent), send, stop, reply and edit context | Slash commands, mentions, voice call | emulator (focus, keyboard, send) |
 | 20 | Attach | Done | Photo Picker, camera (permission + FileProvider), files (SAF); 50 MB limit; per-file progress and errors; image previews | | emulator (picker opens and keeps the keyboard), CI build only (uploads) |
 | 21 | Cards | Partial | Ask and approval cards: options, a free answer, dismiss, answered, expired and stopped states, through `/respond` or the card PATCH | Credential, sign-in, connector, setup, routine, webhook, model, skill, MCP, purchase and the other kinds show as plain messages | CI build only |
 | 22 | Widgets and apps in messages | Not built | | Sandboxed WebView per card | |
 | 23 | Viewers | Partial | Image viewer with pinch and double-tap zoom; code blocks scroll and copy; tables scroll | Full-screen code and table viewers | CI build only |
-| 24 | Computer view, take control | Not built | | Needs its own protocol spec | |
+| 24 | Computer view, take control | Partial | The bot's browser, live from the chat header: frames over `/browser/live` with acks, take control and hand back, taps, double taps, scrolling, pinch to zoom, typing with Backspace and Enter, paste, the page's clipboard, address bar, back, forward, reload, tabs, page dialogs, restart, stop the bot; reconnects after 1, 2, 4, 8 and 15 s and after 25 s of silence; control is handed back when the view closes | The desktop of a bot with its own computer (VM or cloud computer): its viewer streams over a different channel that is not ported, so those bots get a sheet that says so and offers their browser | unit (`BrowserTest`: events, batching, coalescing), emulator (opens from the chat) |
 | 25 | Routines | Done | List for all bots or one bot, on/off, run now | Next-run time | CI build only |
 | 26 | Connectors | Not built | | | |
 | 27 | Vault | Not built | | | |
 | 28 | Notifications | Partial | Local notifications for workspace notices while the app is in the background; permission prompt from settings | FCM push while the app is closed: needs this package registered in the workspace's Firebase project | CI build only |
-| 29 | Settings | Partial | Appearance (preset, System/Light/Dark/Black, Material You, 13 skins, text size, haptics, reduced motion), workspaces, routines, paired phones, notifications, about with licences | Language, advanced mode, feedback, help, privacy, terms, updates | unit (defaults), emulator (appearance) |
+| 29 | Settings | Partial | Appearance as three separate choices (app theme: AMOLED Pixel, Tonal Expressive, Quiet Ink or System; home screen style; conversation style), each with a live preview, plus System/Light/Dark/Black, Material You, 13 skins, text size, haptics, reduced motion; workspaces, routines, paired phones, notifications, about with licences | Language, advanced mode, feedback, help, privacy, terms, updates | unit (defaults), emulator (appearance) |
 | 30 | Outbox while offline | Partial | Failed sends stay with Retry; `sendId` keeps resends idempotent | Queue that survives a restart and sends itself when back online | CI build only |
 | 31 | Shortcuts, share, haptics, status bar | Partial | Share into the app (text), share a message out, haptics, edge to edge | App shortcuts | CI build only |
 | 32 | APK self-update | Not built | | | |
-| 33 | Bot profile | Done | Name, title, about, colour, body, pin, approval mode, conversations, routines | Soul, skills, memory | emulator (opens from the chat header) |
+| 33 | Bot profile | Done | Name, title, about, colour, body, pin, approval mode, conversations, routines; model and thinking level per engine (`/api/instances`); instructions with the server's size limit; memory notes to read, edit (with the hash the server checks, so a note the bot changed meanwhile is not overwritten) and delete; skills to read and switch on or off | Creating skills, connectors and the vault (rows 26 and 27); approval mode "edits" and "custom", which depend on the engine, show only when already set | emulator (each page opens and loads) |
 
 Native-only rows from the brief:
 
@@ -53,6 +53,7 @@ Native-only rows from the brief:
 |---|---|---|
 | AMOLED Pixel default on a fresh install | Done | unit (`AppearanceTest`), emulator screenshots |
 | Three presets from one architecture | Done | emulator screenshots of each preset |
+| App theme, home style and conversation style chosen separately | Done: three DataStore keys; the old single preset fills any key not yet set, so an update keeps the look | unit (`AppearanceTest`), emulator (Tonal home and Ink chat on the AMOLED theme) |
 | Every preset in every colour mode (System, Light, Dark, AMOLED Black) | Done: style and colours are separate settings | unit (`AppearanceTest`), emulator screenshots of Tonal in Light and Black and AMOLED Pixel in Light |
 | Appearance persisted in DataStore, never reset on update | Done: only keys the person sets are written | unit (defaults) |
 | Real backdrop blur | Done: Haze 1.6, RenderEffect on API 31+ | emulator screenshots |
