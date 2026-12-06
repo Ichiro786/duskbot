@@ -108,16 +108,22 @@ jobs:
         # Ubuntu 24.04 restricts unprivileged user namespaces; Chrome's own documented fix for 23.10 and later. The
         # sandbox itself stays on.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Chrome for Testing for the bots' browser
+        working-directory: .
+        run: |
+          npx -y @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/cft" > "$RUNNER_TEMP/cft.log" 2>&1 || { cat "$RUNNER_TEMP/cft.log"; exit 1; }
+          chrome=$(find "$RUNNER_TEMP/cft" -type f -name chrome -path '*chrome-linux64*' | head -1)
+          [ -x "$chrome" ] || { cat "$RUNNER_TEMP/cft.log"; exit 1; }
+          "$chrome" --version
+          echo "NATIVE_FIXTURE_CHROME=$chrome" >> "$GITHUB_ENV"
       - name: Start the phone fixture
         working-directory: .
-        env:
-          NATIVE_FIXTURE_CHROME: /usr/bin/google-chrome
         run: |
           node --experimental-strip-types apps/android-native/tools/phone-fixture.ts "$RUNNER_TEMP/fixture.json" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/fixture.json" ] && exit 0; sleep 2; done
           cat "$RUNNER_TEMP/fixture.log"; exit 1
       - name: Interop tests
-        run: ./gradlew --no-daemon --console=plain :protocol:test --tests '*InteropTest*' -Ddusk.fixture="$RUNNER_TEMP/fixture.json" > interop.log 2>&1 || { tail -80 interop.log; tail -40 "$RUNNER_TEMP/fixture.log"; python3 tools/ci-annotate.py "interop" interop.log protocol/build/test-results; exit 1; }
+        run: ./gradlew --no-daemon --console=plain :protocol:test --tests '*InteropTest*' -Ddusk.fixture="$RUNNER_TEMP/fixture.json" > interop.log 2>&1 || { tail -80 interop.log; tail -40 "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log | grep -viE "token|secret|dusk_sess|code=" | tail -40; python3 tools/ci-annotate.py "interop" interop.log protocol/build/test-results; exit 1; }
       - name: Every interop test ran
         run: python3 -c "import glob,re,sys; x=open(glob.glob('protocol/build/test-results/test/*InteropTest.xml')[0]).read(); m=re.search(r'tests=\"(\d+)\" skipped=\"(\d+)\"',x); print(m.group(0)); sys.exit(0 if m and m.group(2)=='0' and int(m.group(1))>=3 else 1)"
 
@@ -150,12 +156,19 @@ jobs:
         # Ubuntu 24.04 restricts unprivileged user namespaces; Chrome's own documented fix for 23.10 and later. The
         # sandbox itself stays on.
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Chrome for Testing for the bots' browser
+        working-directory: .
+        run: |
+          npx -y @puppeteer/browsers@2 install chrome@stable --path "$RUNNER_TEMP/cft" > "$RUNNER_TEMP/cft.log" 2>&1 || { cat "$RUNNER_TEMP/cft.log"; exit 1; }
+          chrome=$(find "$RUNNER_TEMP/cft" -type f -name chrome -path '*chrome-linux64*' | head -1)
+          [ -x "$chrome" ] || { cat "$RUNNER_TEMP/cft.log"; exit 1; }
+          "$chrome" --version
+          echo "NATIVE_FIXTURE_CHROME=$chrome" >> "$GITHUB_ENV"
       - name: Start the phone fixture
         working-directory: .
         env:
           PHONE_HOST: 10.0.2.2
           LINK_OUT: ${{ runner.temp }}/link.txt
-          NATIVE_FIXTURE_CHROME: /usr/bin/google-chrome
         run: |
           node --experimental-strip-types apps/android-native/tools/phone-fixture.ts "$RUNNER_TEMP/fixture.json" > "$RUNNER_TEMP/fixture.log" 2>&1 &
           for i in $(seq 1 90); do [ -f "$RUNNER_TEMP/link.txt" ] && exit 0; sleep 2; done
@@ -181,7 +194,7 @@ jobs:
         run: |
           python3 tools/ci-annotate.py "instrumented tests" "$RUNNER_TEMP/emulator/instrument.txt"
           python3 tools/ci-annotate.py --raw "emulator diagnostics" "$RUNNER_TEMP/emulator/diagnostics.txt"
-          grep -iE "error|fail|refus|denied|status [45][0-9][0-9]" "$RUNNER_TEMP/fixture.log" | grep -viE "token|secret|code=|link" | tail -60 > "$RUNNER_TEMP/fixture-errors.txt" || true
+          { grep -iE "error|fail|refus|denied|status [45][0-9][0-9]" "$RUNNER_TEMP/fixture.log"; grep -hiE "browser|chrome" /tmp/duskbot-verification-evidence/server-*.log; } | grep -viE "token|secret|dusk_sess|code=|link" | tail -60 > "$RUNNER_TEMP/fixture-errors.txt" || true
           python3 tools/ci-annotate.py --raw "fixture errors" "$RUNNER_TEMP/fixture-errors.txt"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
