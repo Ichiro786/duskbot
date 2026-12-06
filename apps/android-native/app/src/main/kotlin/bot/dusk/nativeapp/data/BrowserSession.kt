@@ -160,19 +160,24 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                             if (event.controller == Controller.Unclaimed && before != Controller.Unclaimed) take()
                         }
                         is LiveEvent.Failed -> {
-                            event.message?.let { if (!event.asleep) _notices.tryEmit(it) }
+                            event.message?.let { if (event.retryable && !event.asleep) _notices.tryEmit(it) }
                             result = Ended(event.retryable, event.message, event.asleep, heard)
                         }
                     }
                 }
             }
-            while (stream.isActive) {
-                delay(2_000)
-                if (System.currentTimeMillis() - heardAt > SILENCE_MS) {
-                    stream.cancel()
-                    result = Ended(true, "The browser went quiet", heard = heard)
+            val watchdog = launch {
+                while (true) {
+                    delay(2_000)
+                    if (System.currentTimeMillis() - heardAt > SILENCE_MS) {
+                        result = Ended(true, "The browser went quiet", heard = heard)
+                        stream.cancel()
+                        return@launch
+                    }
                 }
             }
+            stream.join()
+            watchdog.cancel()
         }
         return if (result.reason == null && !result.asleep) Ended(true, null, heard = heard) else result
     }

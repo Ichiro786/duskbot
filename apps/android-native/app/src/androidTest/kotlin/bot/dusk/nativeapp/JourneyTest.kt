@@ -152,7 +152,7 @@ class JourneyTest {
         tag("chat.header").performClick()
         await("profile")
         saveShot("11-profile")
-        agentPage("model", "agent.model", "22-agent-model")
+        agentPage("model", "model.list", "22-agent-model")
         agentPage("instructions", "instructions.field", "23-agent-instructions")
         agentPage("memory", "agent.memory", "24-agent-memory")
         agentPage("skills", "agent.skills", "25-agent-skills")

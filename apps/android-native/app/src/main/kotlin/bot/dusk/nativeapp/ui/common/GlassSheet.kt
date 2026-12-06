@@ -31,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import kotlin.math.roundToInt
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -79,7 +81,7 @@ fun GlassSheet(onDismiss: () -> Unit, tag: String = "sheet", content: @Composabl
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp)
                 .heightIn(max = maxHeight)
                 .onSizeChanged { height = it.height.coerceAtLeast(1) }
-                .graphicsLayer { translationY = (1f - p) * (height + 40f) + drag }
+                .offset { IntOffset(0, ((1f - shown.value) * (height + 40f) + drag).roundToInt()) }
                 .glass(RoundedCornerShape(32.dp))
                 .draggable(
                     rememberDraggableState { delta -> drag = (drag + delta).coerceAtLeast(0f) },

@@ -170,11 +170,11 @@ private fun ModelPage(ws: Workspace, bot: Bot, onBack: () -> Unit) {
         GlassTopBar("Model", onBack, subtitle = bot.name)
         Loaded(load, retry) { instances: List<Instance> ->
             val sorted = instances.sortedByDescending { it.available }
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize().testTag("model.list")) {
                 val current = sorted.firstOrNull { it.id == chosen.instanceId }
                 val option = current?.models?.firstOrNull { it.id == chosen.model }
                 val efforts = option?.efforts?.ifEmpty { null } ?: current?.efforts.orEmpty()
-                if (efforts.isNotEmpty()) item(key = "thinking") {
+                if (efforts.isNotEmpty()) item(key = "thinking") { Column {
                     SectionLabel("Thinking")
                     FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (listOf<String?>(null) + efforts).forEach { level ->
@@ -185,15 +185,15 @@ private fun ModelPage(ws: Workspace, bot: Bot, onBack: () -> Unit) {
                             )
                         }
                     }
-                }
+                } }
                 sorted.forEach { instance ->
-                    item(key = "i.${instance.id}") {
+                    item(key = "i.${instance.id}") { Column {
                         SectionLabel(instance.name)
                         if (!instance.available) Text(
                             instance.reason ?: "Not ready on the computer", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 24.dp),
                         )
-                    }
+                    } }
                     items(instance.models, key = { "m.${instance.id}.${it.id}" }) { m ->
                         val selected = chosen.instanceId == instance.id && chosen.model == m.id
                         Row(
