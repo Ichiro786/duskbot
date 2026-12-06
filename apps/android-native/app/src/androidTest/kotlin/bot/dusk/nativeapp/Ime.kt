@@ -50,7 +50,13 @@ fun ComposeTestRule.explained(name: String, body: () -> Unit) {
 
 /** Taps the field until the keyboard is up: the emulator's input method can drop the first show request after a launch. */
 fun ComposeTestRule.openKeyboard(activity: Activity, field: androidx.compose.ui.test.SemanticsNodeInteraction) {
-    waitUntil(20_000) { var focused = false; InstrumentationRegistry.getInstrumentation().runOnMainSync { focused = activity.hasWindowFocus() }; focused }
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    waitUntil(60_000) {
+        var focused = false
+        instrumentation.runOnMainSync { focused = activity.hasWindowFocus() }
+        if (!focused) instrumentation.uiAutomation.executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS").close()
+        focused
+    }
     repeat(4) {
         field.performClick()
         val shown = runCatching { waitUntil(15_000) { activity.imeVisible() } }.isSuccess
