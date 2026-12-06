@@ -117,7 +117,6 @@ fun HomeScreen(
     val preset = LocalDusk.current.preset
     val haze = LocalHaze.current
     val pinned = state.bots.filter { it.pinned && !it.hidden }
-    val rest = state.bots.filter { !it.pinned && !it.hidden }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
     val placeList = places?.places?.map { it.place.id to it.place.label }.orEmpty()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -134,7 +133,10 @@ fun HomeScreen(
         ) {
             item {
                 if (tonal) TonalHeader(ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot)
-                else Header(ws.saved.place.label, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings)
+                else FlatHeader(
+                    if (preset == Preset.Ink) FlatStyle.Ink else FlatStyle.Pixel,
+                    ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot,
+                )
             }
             item { ConnectionBanner(state.link, ws.saved.place.label, ws::retry) }
             if (shared != null) item {
@@ -157,144 +159,17 @@ fun HomeScreen(
                         TextButton(onClick = createBot) { Text("New bot") }
                     }
                 }
-            } else when (preset) {
-                Preset.Amoled -> amoled(state, pinned, rest, open, createBot)
-                Preset.Tonal -> tonalHome(
-                    state, pinned, collapsed.toSet(),
-                    toggle = { name -> collapsed = if (name in collapsed) collapsed - name else collapsed + name },
-                    open = open, openRoom = { room -> openRoom(room.id) },
-                )
-                Preset.Ink -> ink(state, pinned + rest, open, createBot)
-            }
-            if (state.rooms.isNotEmpty() && !tonal) {
-                item { SectionTitle("Rooms") }
-                items(state.rooms, key = { "room-${it.id}" }) { room -> RoomRow(room, state, onClick = { openRoom(room.id) }) }
-            }
-        }
-        SearchBar(openSearch, Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-@Composable
-private fun Header(label: String, places: List<Pair<String, String>>, active: String, switchTo: (String) -> Unit, addPlace: () -> Unit, openSettings: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Row(
-                    Modifier.clip(RoundedCornerShape(16.dp)).clickable { menu = true }.padding(vertical = 4.dp).testTag("home.place"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Icon(Icons.Rounded.ExpandMore, "Switch workspace", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            } else {
+                val toggle = { name: String -> collapsed = if (name in collapsed) collapsed - name else collapsed + name }
+                val enter = { room: Room -> openRoom(room.id) }
+                when (preset) {
+                    Preset.Tonal -> tonalHome(state, pinned, collapsed.toSet(), toggle, open, enter)
+                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, pinned, collapsed.toSet(), toggle, open, enter)
+                    Preset.Ink -> flatHome(FlatStyle.Ink, state, pinned, collapsed.toSet(), toggle, open, enter)
                 }
-                PlaceMenu(menu, places, active, switchTo, addPlace) { menu = false }
-            }
-            GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings, Modifier.testTag("home.settings"))
-        }
-        Text("Your bots", style = MaterialTheme.typography.headlineLarge, modifier = Modifier.padding(top = 4.dp))
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
-}
-
-@Composable
-private fun NewBotPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.height(48.dp).glass(CircleShape, elevated = false).clickable(onClick = onClick).padding(horizontal = 18.dp).testTag("home.newBot"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Add, null)
-        Spacer(Modifier.width(8.dp))
-        Text("New bot", style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-private fun LazyListScope.amoled(state: WorkspaceState, pinned: List<Bot>, rest: List<Bot>, open: (Bot) -> Unit, create: () -> Unit) {
-    if (pinned.isNotEmpty()) item {
-        val carousel = rememberCarouselState { pinned.size }
-        HorizontalMultiBrowseCarousel(
-            state = carousel,
-            preferredItemWidth = 196.dp,
-            itemSpacing = 8.dp,
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            modifier = Modifier.fillMaxWidth().height(168.dp).padding(top = 12.dp).testTag("home.carousel"),
-        ) { index ->
-            val bot = pinned[index]
-            PinnedTile(bot, state, Modifier.maskClip(RoundedCornerShape(28.dp)), onClick = { open(bot) })
-        }
-    }
-    item {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) { NewBotPill(create) }
-    }
-    sectioned(state, if (pinned.isEmpty()) rest else rest, open)
-}
-
-private fun LazyListScope.sectioned(state: WorkspaceState, bots: List<Bot>, open: (Bot) -> Unit) {
-    val groups = bots.groupBy { it.section?.takeIf { s -> s.isNotBlank() } }
-    groups[null]?.let { list -> items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }, modifier = Modifier.animateItem()) } }
-    groups.filterKeys { it != null }.forEach { (section, list) ->
-        item(key = "section-$section") { SectionTitle(section!!) }
-        items(list, key = { it.id }) { BotRow(it, state, onClick = { open(it) }, modifier = Modifier.animateItem()) }
-    }
-}
-
-@Composable
-private fun PinnedTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onClick: () -> Unit) {
-    val tint = BotColors.of(bot.color)
-    val dusk = LocalDusk.current
-    val ground = if (dusk.dark) mix(tint, Color(0xFF0B0B0C), 0.30f) else mix(tint, Color.White, 0.22f)
-    val haptic = rememberHaptic()
-    val press = remember { MutableInteractionSource() }
-    Box(
-        modifier.fillMaxSize().pressScale(press, 0.96f).background(ground).clickable(press, LocalIndication.current) { haptic(Haptic.TAP); onClick() }.padding(16.dp).testTag("tile.${bot.name}"),
-    ) {
-        PixelSprite(bot.body, tint, Modifier.size(56.dp).align(Alignment.TopStart), bot.mood(state), eyes = Color.White)
-        if (bot.unread) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-        Column(Modifier.align(Alignment.BottomStart)) {
-            Text(bot.name, style = MaterialTheme.typography.titleMedium, color = if (dusk.dark) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(bot.status(state), style = MaterialTheme.typography.bodySmall, color = (if (dusk.dark) Color.White else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.72f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun BotRow(bot: Bot, state: WorkspaceState, onClick: () -> Unit, dense: Boolean = false, modifier: Modifier = Modifier) {
-    val haptic = rememberHaptic()
-    var menu by remember { mutableStateOf(false) }
-    val press = remember { MutableInteractionSource() }
-    Box(modifier.pressScale(press, 0.98f)) {
-    Row(
-        Modifier.fillMaxWidth()
-            .combinedClickable(press, LocalIndication.current, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
-            .padding(horizontal = 20.dp, vertical = if (dense) 8.dp else 10.dp).testTag("row.${bot.name}"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BotAvatar(bot.name, bot.body, bot.color, if (dense) 40.dp else 52.dp, mood = bot.mood(state))
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(bot.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                Text(whenText(bot.updatedAt), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val working = bot.mood(state) == Mood.Working
-                val waiting = bot.mood(state) == Mood.Waiting
-                Text(
-                    bot.status(state), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = when { waiting -> MaterialTheme.colorScheme.tertiary; working -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurfaceVariant },
-                    modifier = Modifier.weight(1f),
-                )
-                if (bot.unread) Box(Modifier.padding(start = 8.dp).size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
             }
         }
-    }
-    BotMenu(bot, menu, DpOffset(72.dp, 0.dp)) { menu = false }
+        SearchBar(if (preset == Preset.Ink) "Search" else "Search chats and messages", openSearch, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -326,41 +201,7 @@ fun BotMenu(bot: Bot, expanded: Boolean, offset: DpOffset = DpOffset.Zero, onDis
 }
 
 @Composable
-private fun RoomRow(room: Room, state: WorkspaceState, onClick: () -> Unit) {
-    val members = room.memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-            if (members.isEmpty()) Icon(Icons.Rounded.Groups, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            else Row(horizontalArrangement = Arrangement.spacedBy((-6).dp)) {
-                members.take(3).forEach { PixelSprite(it.body, BotColors.of(it.color), Modifier.size(18.dp)) }
-            }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(room.name.ifBlank { members.joinToString { it.name } }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (room.working || room.threadId in state.working) "Working…" else room.messages?.lastOrNull { !it.hidden }?.let(::preview) ?: members.joinToString { it.name },
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (room.unread) Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-    }
-}
-
-private fun LazyListScope.ink(state: WorkspaceState, bots: List<Bot>, open: (Bot) -> Unit, create: () -> Unit) {
-    item { Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { NewBotPill(create) } }
-    bots.forEachIndexed { index, bot ->
-        item(key = bot.id) {
-            Column(Modifier.animateItem()) {
-                if (index > 0) Box(Modifier.padding(start = 74.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                BotRow(bot, state, onClick = { open(bot) }, dense = true)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchBar(onClick: () -> Unit, modifier: Modifier) {
+private fun SearchBar(label: String, onClick: () -> Unit, modifier: Modifier) {
     Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
         Row(
             Modifier.fillMaxWidth().height(60.dp).glass(RoundedCornerShape(30.dp)).clickable(onClick = onClick).padding(horizontal = 20.dp).testTag("home.search"),
@@ -368,7 +209,7 @@ private fun SearchBar(onClick: () -> Unit, modifier: Modifier) {
         ) {
             Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Text("Search chats and messages", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

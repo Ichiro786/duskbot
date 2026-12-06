@@ -1,5 +1,13 @@
 package bot.dusk.nativeapp.ui.profile
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import bot.dusk.nativeapp.ui.theme.Cookie9
+import bot.dusk.nativeapp.ui.theme.mix
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.avatar.Mood
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,7 +82,6 @@ import bot.dusk.nativeapp.ui.common.SectionLabel
 import bot.dusk.nativeapp.ui.common.rememberHaptic
 import bot.dusk.nativeapp.ui.common.whenText
 import bot.dusk.nativeapp.ui.home.mood
-import bot.dusk.nativeapp.ui.home.status
 import bot.dusk.nativeapp.ui.theme.BotColors
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
@@ -135,22 +142,42 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
     val haptic = rememberHaptic()
     fun patch(build: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) { haptic(Haptic.CONFIRM); ws.patchBot(bot.id, buildJsonObject(build)) }
 
+    val tint = BotColors.of(bot.color)
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalDusk.current.dark
+    val wash = if (dark) mix(tint, scheme.background, 0.26f) else mix(tint, Color.White, 0.30f)
+    val place = ws.saved.place.label
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("profile")) {
-        GlassTopBar("", onBack)
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(wash, scheme.background)))) {
+        GlassTopBar("", onBack) {
+            GlassIconButton(Icons.Rounded.PushPin, if (bot.pinned) "Unpin" else "Pin", { patch { put("pinned", !bot.pinned) } }, Modifier.testTag("profile.pin").graphicsLayer { alpha = if (bot.pinned) 1f else 0.6f })
+        }
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BotAvatar(bot.name, bot.body, bot.color, 112.dp, mood = bot.mood(state))
-            Spacer(Modifier.height(14.dp))
-            Text(bot.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-            if (bot.title.isNotBlank()) Text(bot.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-            Text(bot.status(state), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { openChat(null) }) { Icon(Icons.AutoMirrored.Rounded.Chat, null); Spacer(Modifier.width(8.dp)); Text("Message") }
-                FilledTonalButton(onClick = { patch { put("pinned", !bot.pinned) } }, modifier = Modifier.testTag("profile.pin")) {
-                    Icon(Icons.Rounded.PushPin, null); Spacer(Modifier.width(8.dp)); Text(if (bot.pinned) "Unpin" else "Pin")
-                }
-                FilledTonalButton(onClick = openRoutines) { Icon(Icons.Rounded.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Routines") }
+            Box(Modifier.size(176.dp).clip(Cookie9).background(if (dark) mix(tint, scheme.background, 0.40f) else mix(tint, Color.White, 0.34f)), contentAlignment = Alignment.Center) {
+                PixelSprite(bot.body, tint, Modifier.size(104.dp), bot.mood(state), eyes = Color.White)
             }
+            Spacer(Modifier.height(18.dp))
+            Text(bot.name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            if (bot.title.isNotBlank()) Text(bot.title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier.clip(CircleShape).background(scheme.surfaceContainerLowest).padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val mood = bot.mood(state)
+                Box(Modifier.size(9.dp).background(when (mood) { Mood.Waiting -> scheme.tertiary; Mood.Working -> scheme.primary; else -> Color(0xFF1E9E5A) }, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when (mood) { Mood.Waiting -> "Needs you on $place"; Mood.Working -> "Working on $place"; else -> "Idle on $place" },
+                    style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { openChat(null) }, Modifier.weight(1.3f).height(56.dp)) { Icon(Icons.AutoMirrored.Rounded.Chat, null); Spacer(Modifier.width(8.dp)); Text("Message", style = MaterialTheme.typography.titleSmall) }
+                FilledTonalButton(onClick = openRoutines, Modifier.weight(1f).height(56.dp)) { Icon(Icons.Rounded.Schedule, null); Spacer(Modifier.width(8.dp)); Text("Routines", maxLines = 1) }
+            }
+        }
         }
 
         SectionLabel("Profile")

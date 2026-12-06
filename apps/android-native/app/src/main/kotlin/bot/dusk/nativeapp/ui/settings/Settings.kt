@@ -1,5 +1,12 @@
 package bot.dusk.nativeapp.ui.settings
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.shape.GenericShape
+import bot.dusk.nativeapp.ui.theme.BotColors
+import bot.dusk.nativeapp.ui.theme.mix
+import bot.dusk.nativeapp.ui.common.rememberHaptic
+import bot.dusk.nativeapp.ui.common.Haptic
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -45,8 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -64,7 +69,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -152,15 +156,13 @@ fun AppearanceScreen(model: AppModel, onBack: () -> Unit) {
         }
         SectionLabel("Colours")
         Text(
-            "Every style works in each of these. Black is true AMOLED black.",
+            "Every style works in each of these. Black uses true #000 surfaces, for OLED screens.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-            ThemeMode.entries.forEachIndexed { index, mode ->
-                SegmentedButton(a.mode == mode, { scope.launch { s.setMode(mode) } }, SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size), modifier = Modifier.testTag("mode.${mode.name}"), icon = {}) {
-                    BasicText(mode.label, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(color = LocalContentColor.current), autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp))
-                }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { mode ->
+                ModeCard(mode, a.mode == mode, Modifier.weight(1f)) { scope.launch { s.setMode(mode) } }
             }
         }
         if (Build.VERSION.SDK_INT >= 31) {
@@ -218,6 +220,63 @@ private fun PresetCard(preset: Preset, selected: Boolean, modifier: Modifier, on
             style = MaterialTheme.typography.labelLarge.copy(color = MaterialTheme.colorScheme.onSurface),
             autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp),
         )
+    }
+}
+
+@Composable
+private fun ModeCard(mode: ThemeMode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val light = MiniPhone(Color(0xFFEEF0F6), Color.White, Color(0xFF3A3B40))
+    val dark = MiniPhone(Color(0xFF1E1F23), Color(0xFF0F1013), Color(0xFFC4C6CC))
+    val black = MiniPhone(Color.Black, Color(0xFF1B1C20), Color(0xFFC4C6CC))
+    val haptic = rememberHaptic()
+    Column(
+        modifier.clip(RoundedCornerShape(24.dp)).selectable(selected, role = Role.RadioButton) { haptic(Haptic.TAP); onClick() }.testTag("mode.${mode.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val shape = RoundedCornerShape(22.dp)
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(0.56f)
+                .border(if (selected) 3.dp else 1.dp, if (selected) scheme.primary else scheme.outlineVariant, shape)
+                .padding(if (selected) 3.dp else 1.dp).clip(shape),
+        ) {
+            when (mode) {
+                ThemeMode.Light -> MiniScreen(light)
+                ThemeMode.Dark -> MiniScreen(dark)
+                ThemeMode.Black -> MiniScreen(black)
+                ThemeMode.System -> {
+                    MiniScreen(dark)
+                    Box(Modifier.fillMaxSize().clip(Diagonal)) { MiniScreen(light) }
+                }
+            }
+        }
+        Row(Modifier.padding(top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (selected) {
+                Box(Modifier.size(18.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Check, null, Modifier.size(13.dp), tint = scheme.onPrimary)
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+            BasicText(mode.label, maxLines = 1, style = MaterialTheme.typography.labelLarge.copy(color = scheme.onSurface), autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp))
+        }
+    }
+}
+
+private data class MiniPhone(val ground: Color, val row: Color, val bar: Color)
+
+private val Diagonal = GenericShape { size, _ ->
+    moveTo(0f, 0f); lineTo(size.width * 0.78f, 0f); lineTo(size.width * 0.22f, size.height); lineTo(0f, size.height); close()
+}
+
+@Composable
+private fun MiniScreen(phone: MiniPhone) {
+    val sprites = listOf(BotColors.of("blue"), BotColors.of("pink"), BotColors.of("green"))
+    Column(Modifier.fillMaxSize().background(phone.ground).padding(7.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxWidth(0.42f).height(6.dp).clip(CircleShape).background(phone.bar))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            sprites.forEach { tint -> Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(5.dp)).background(mix(tint, phone.ground, 0.3f))) }
+        }
+        repeat(3) { Box(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(5.dp)).background(phone.row)) }
     }
 }
 

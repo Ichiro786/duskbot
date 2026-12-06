@@ -1,5 +1,13 @@
 package bot.dusk.nativeapp.ui.chat
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.unit.em
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.core.RepeatMode
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.core.animateFloat
@@ -170,12 +178,18 @@ fun inline(text: String, base: Color): AnnotatedString {
 }
 
 @Composable
-fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier) {
+fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, cursor: Boolean = false) {
     val blocks = remember(text) { Markdown.blocks(text) }
     val type = MaterialTheme.typography
+    val endsInText = blocks.lastOrNull() is Block.Paragraph
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (block in blocks) when (block) {
-            is Block.Paragraph -> Text(inline(block.text, color), style = type.bodyLarge, color = color)
+        for ((index, block) in blocks.withIndex()) when (block) {
+            is Block.Paragraph -> if (cursor && index == blocks.lastIndex) {
+                Text(
+                    buildAnnotatedString { append(inline(block.text, color)); append(" "); appendInlineContent(CURSOR, "●") },
+                    style = type.bodyLarge, color = color, inlineContent = mapOf(CURSOR to cursorContent(color)),
+                )
+            } else Text(inline(block.text, color), style = type.bodyLarge, color = color)
             is Block.Heading -> Text(inline(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
             is Block.Quote -> Row(Modifier.padding(vertical = 2.dp)) {
                 Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
@@ -196,7 +210,26 @@ fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier) {
             is Block.Table -> TableBlock(block, color)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
         }
+        if (cursor && !endsInText) PulseDot(color)
     }
+}
+
+private const val CURSOR = "cursor"
+
+private fun cursorContent(color: Color) = InlineTextContent(Placeholder(0.6.em, 0.6.em, PlaceholderVerticalAlign.Center)) { PulseDot(color, Modifier.fillMaxSize()) }
+
+@Composable
+private fun PulseDot(color: Color, modifier: Modifier = Modifier.size(10.dp)) {
+    val still = LocalDusk.current.reducedMotion
+    val pulse = if (still) null else rememberInfiniteTransition(label = "cursor").animateFloat(
+        0.55f, 1f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "cursor",
+    )
+    Box(
+        modifier.testTag("bubble.cursor").graphicsLayer {
+            val p = pulse?.value ?: 1f
+            scaleX = p; scaleY = p; alpha = 0.5f + 0.5f * p
+        }.background(color, CircleShape),
+    )
 }
 
 @Composable
@@ -220,7 +253,11 @@ private fun CodeBlock(language: String, code: String) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(scheme.surfaceContainerLowest).border(1.dp, scheme.outlineVariant, RoundedCornerShape(18.dp))) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(language.ifEmpty { "code" }, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-            IconButton(onClick = { clipboard.setText(AnnotatedString(code)) }) { Icon(Icons.Rounded.ContentCopy, "Copy code", Modifier.size(18.dp)) }
+            TextButton(onClick = { clipboard.setText(AnnotatedString(code)) }, colors = ButtonDefaults.textButtonColors(contentColor = scheme.onSurfaceVariant)) {
+                Icon(Icons.Rounded.ContentCopy, null, Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy", style = MaterialTheme.typography.labelLarge)
+            }
         }
         SelectionContainer {
             Text(
@@ -377,7 +414,7 @@ fun Bubble(
         val full = split.text + split.pastes.joinToString("") { "\n\n```\n$it\n```" }
         val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full
         if (full.isNotBlank()) {
-            val flat = dusk.preset != Preset.Amoled && !mine
+            val flat = dusk.preset == Preset.Tonal && !mine
             val background = when {
                 highlighted -> scheme.tertiaryContainer
                 mine -> dusk.userBubble
@@ -422,7 +459,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).testTag("bubble.live"), verticalAlignment = Alignment.Bottom) {
         Box(
             Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp, 24.dp, 24.dp, 8.dp))
-                .background(if (dusk.preset != Preset.Amoled) Color.Transparent else dusk.botBubble)
+                .background(if (dusk.preset == Preset.Tonal) Color.Transparent else dusk.botBubble)
                 .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
                 .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
@@ -430,7 +467,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
                 PixelSprite(body, BotColors.of(color), Modifier.size(20.dp), Mood.Working)
                 Spacer(Modifier.width(10.dp))
                 TypingDots(dusk.onBotBubble)
-            } else MarkdownText(shown, dusk.onBotBubble)
+            } else MarkdownText(shown, dusk.onBotBubble, cursor = true)
         }
     }
 }

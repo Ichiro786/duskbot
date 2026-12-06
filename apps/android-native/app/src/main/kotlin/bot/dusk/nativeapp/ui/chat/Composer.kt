@@ -1,5 +1,13 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.theme.Cookie9
+import bot.dusk.nativeapp.ui.theme.Cookie4
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.common.pressScale
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material.icons.rounded.ArrowUpward
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -37,7 +45,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
@@ -171,12 +178,12 @@ fun ComposerBar(
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AnimatedVisibility(state.picker, enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp)).padding(10.dp).testTag(ComposerTags.PICKER),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp)).padding(10.dp).testTag(ComposerTags.PICKER),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PickerOption(Icons.Rounded.PhotoLibrary, "Photos") { state.picker = false; onPhotos() }
-                PickerOption(Icons.Rounded.PhotoCamera, "Camera") { state.picker = false; onCamera() }
-                PickerOption(Icons.Rounded.AttachFile, "Files") { state.picker = false; onFiles() }
+                PickerOption(Icons.Rounded.PhotoLibrary, "Photos", "Photo picker", Cookie9, Modifier.weight(1f)) { state.picker = false; onPhotos() }
+                PickerOption(Icons.Rounded.PhotoCamera, "Camera", "Take photo", RoundedCornerShape(22.dp), Modifier.weight(1f)) { state.picker = false; onCamera() }
+                PickerOption(Icons.Rounded.Description, "Files", "Any document", Cookie4, Modifier.weight(1f)) { state.picker = false; onFiles() }
             }
         }
         val context = state.editing?.let { "Editing your message" to Icons.Rounded.Edit }
@@ -197,21 +204,23 @@ fun ComposerBar(
         }
         Row(verticalAlignment = Alignment.Bottom) {
             val plusLabel = if (state.picker) "Close attachments" else "Add attachment"
+            val plusShape = if (state.picker) RoundedCornerShape(20.dp) else CircleShape
             Box(
-                Modifier.size(48.dp).focusProperties { canFocus = false }.glass(CircleShape)
+                Modifier.size(56.dp).focusProperties { canFocus = false }
+                    .let { if (state.picker) it.clip(plusShape).background(scheme.primary) else it.glass(plusShape) }
                     .clickable(enabled = enabled && state.editing == null, role = Role.Button, onClickLabel = plusLabel) { haptic(Haptic.TAP); state.picker = !state.picker }
                     .semantics { contentDescription = plusLabel }
                     .testTag(ComposerTags.PLUS),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (state.picker) Icons.Rounded.Close else Icons.Rounded.Add, null, tint = scheme.onSurface)
+                Icon(if (state.picker) Icons.Rounded.Close else Icons.Rounded.Add, null, tint = if (state.picker) scheme.onPrimary else scheme.onSurface)
             }
             Spacer(Modifier.width(8.dp))
             Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).glass(RoundedCornerShape(24.dp)).padding(start = 18.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp)).padding(start = 20.dp, end = 4.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 14.dp)) {
                     if (state.text.text.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
                     BasicTextField(
                         state.text, { state.text = it },
@@ -223,40 +232,44 @@ fun ComposerBar(
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag(ComposerTags.FIELD),
                     )
                 }
-                if (onVoice != null && state.text.text.isEmpty() && !working) SmallIcon(Icons.Rounded.Mic, "Dictate", Modifier.focusProperties { canFocus = false }, onVoice)
-            }
-            Spacer(Modifier.width(8.dp))
-            val showStop = working && !state.canSend
-            Box(
-                Modifier.size(48.dp).focusProperties { canFocus = false }.clip(CircleShape)
-                    .background(if (showStop || state.canSend) scheme.primary else scheme.surfaceContainerHighest)
-                    .clickable(enabled = enabled && (showStop || state.canSend), role = Role.Button) {
-                        if (showStop) { haptic(Haptic.TAP); onStop() } else { haptic(Haptic.CONFIRM); onSend() }
-                    }
-                    .semantics { contentDescription = if (showStop) "Stop" else if (state.editing != null) "Save edit" else "Send" }
-                    .testTag(if (showStop) ComposerTags.STOP else ComposerTags.SEND),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (showStop) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.Send, null,
-                    tint = if (showStop || state.canSend) scheme.onPrimary else scheme.onSurfaceVariant,
-                )
+                if (onVoice != null && state.text.text.isEmpty() && !working) SmallIcon(Icons.Rounded.Mic, "Dictate", Modifier.padding(bottom = 8.dp).focusProperties { canFocus = false }, onVoice)
+                val showStop = working && !state.canSend
+                Box(
+                    Modifier.padding(vertical = 4.dp).size(width = 52.dp, height = 48.dp).focusProperties { canFocus = false }.clip(CircleShape)
+                        .background(if (showStop || state.canSend) scheme.primary else scheme.surfaceContainerHighest)
+                        .clickable(enabled = enabled && (showStop || state.canSend), role = Role.Button) {
+                            if (showStop) { haptic(Haptic.TAP); onStop() } else { haptic(Haptic.CONFIRM); onSend() }
+                        }
+                        .semantics { contentDescription = if (showStop) "Stop" else if (state.editing != null) "Save edit" else "Send" }
+                        .testTag(if (showStop) ComposerTags.STOP else ComposerTags.SEND),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (showStop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null,
+                        tint = if (showStop || state.canSend) scheme.onPrimary else scheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun PickerOption(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun PickerOption(icon: ImageVector, label: String, hint: String, shape: Shape, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
     Column(
-        Modifier.clip(RoundedCornerShape(20.dp)).focusProperties { canFocus = false }.clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.pressScale(press, 0.94f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainerLowest.copy(alpha = if (LocalDusk.current.dark) 0.55f else 0.9f))
+            .focusProperties { canFocus = false }.clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(52.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        Box(Modifier.size(60.dp).clip(shape).background(scheme.primaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = scheme.onPrimaryContainer)
         }
-        Spacer(Modifier.size(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        Spacer(Modifier.size(10.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

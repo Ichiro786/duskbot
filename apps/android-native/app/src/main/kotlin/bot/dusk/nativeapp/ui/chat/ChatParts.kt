@@ -1,5 +1,14 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.data.Preset
+import bot.dusk.nativeapp.ui.theme.glass
+import bot.dusk.nativeapp.ui.theme.BotColors
+import bot.dusk.nativeapp.ui.theme.LocalDusk
+import bot.dusk.nativeapp.ui.theme.mix
+import bot.dusk.nativeapp.ui.avatar.PixelSprite
+import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.Crossfade
+import androidx.compose.material3.CircularProgressIndicator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
@@ -61,9 +70,7 @@ import bot.dusk.nativeapp.protocol.Bot
 import bot.dusk.nativeapp.protocol.Message
 import bot.dusk.nativeapp.protocol.bool
 import bot.dusk.nativeapp.protocol.str
-import bot.dusk.nativeapp.ui.avatar.BotAvatar
 import bot.dusk.nativeapp.ui.home.mood
-import bot.dusk.nativeapp.ui.home.status
 import java.text.DateFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -93,7 +100,7 @@ private fun stepName(message: Message): String =
     message.tool?.str("spoken") ?: message.tool?.str("summary") ?: message.tool?.str("name") ?: "Used a tool"
 
 @Composable
-fun StepsChip(steps: List<Message>) {
+fun StepsChip(steps: List<Message>, running: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     var open by rememberSaveable(steps.first().id) { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "steps")
@@ -107,10 +114,13 @@ fun StepsChip(steps: List<Message>) {
                 .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 7.dp).testTag("tool"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                if (failed > 0) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null, Modifier.size(18.dp),
-                tint = if (failed > 0) scheme.error else scheme.primary,
-            )
+            Crossfade(running, label = "steps") { busy ->
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp).padding(1.dp).testTag("tool.running"), strokeWidth = 2.dp, trackColor = scheme.outlineVariant)
+                else Icon(
+                    if (failed > 0) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle, null, Modifier.size(18.dp),
+                    tint = if (failed > 0) scheme.error else scheme.primary,
+                )
+            }
             Spacer(Modifier.width(8.dp))
             Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (seconds != null) {
@@ -180,8 +190,10 @@ fun ReplyActions(message: Message, reader: Reader, onCopy: () -> Unit, onShare: 
     }
 }
 
+/** The chat's top bar: back, who you're talking to, the current conversation (tap to switch), and more. Its ground follows [preset]. */
 @Composable
-fun TonalChatHeader(
+fun ChatBar(
+    preset: Preset,
     state: WorkspaceState,
     bot: Bot?,
     roomName: String?,
@@ -193,44 +205,55 @@ fun TonalChatHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
+    val ground = when (preset) {
+        Preset.Tonal -> Modifier.background(scheme.surfaceContainerLow)
+        Preset.Amoled -> Modifier.glass(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp), elevated = false)
+        Preset.Ink -> Modifier.background(scheme.background)
+    }
     Row(
-        Modifier.fillMaxWidth().background(scheme.surfaceContainerLow).statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().then(ground).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, modifier = Modifier.testTag("back")) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                .let { if (bot != null) it.clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile) else it }
-                .padding(horizontal = 4.dp, vertical = 4.dp).testTag("chat.header"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (bot != null) BotAvatar(bot.name, bot.body, bot.color, 36.dp, mood = bot.mood(state))
-            else Box(Modifier.size(36.dp).background(scheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Forum, null, Modifier.size(20.dp), tint = scheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(bot?.name ?: roomName ?: "Room", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (bot == null) Text("$memberCount bots", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            }
+        if (bot != null) Box(
+            Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile).testTag("chat.header"),
+        ) { RoundFace(bot, state) }
+        else Box(Modifier.size(44.dp).background(scheme.secondaryContainer, CircleShape).testTag("chat.header"), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Forum, null, Modifier.size(22.dp), tint = scheme.onSecondaryContainer)
         }
-        if (bot != null) {
-            Row(
-                Modifier.widthIn(max = 150.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Conversations", onClick = openTasks)
-                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp).testTag("chat.tasks"),
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                bot?.name ?: roomName ?: "Room", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = if (bot != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile) else Modifier,
+            )
+            if (bot != null) Row(
+                Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Conversations", onClick = openTasks).padding(end = 4.dp).testTag("chat.tasks"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(bot.task?.title?.takeIf { it.isNotBlank() } ?: bot.status(state), style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(
+                    bot.task?.title?.takeIf { it.isNotBlank() } ?: "New conversation", style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
                 Icon(Icons.Rounded.ExpandMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-            }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTask() }, modifier = Modifier.testTag("chat.new"))
-                    DropdownMenuItem(text = { Text("Conversations") }, leadingIcon = { Icon(Icons.Rounded.Forum, null) }, onClick = { menu = false; openTasks() })
-                    DropdownMenuItem(text = { Text("Bot profile") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { menu = false; openProfile() })
-                }
+            } else Text("$memberCount bots", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+        if (bot != null) Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+            DropdownMenu(menu, { menu = false }) {
+                DropdownMenuItem(text = { Text("New conversation") }, leadingIcon = { Icon(Icons.Rounded.Add, null) }, onClick = { menu = false; newTask() }, modifier = Modifier.testTag("chat.new"))
+                DropdownMenuItem(text = { Text("Conversations") }, leadingIcon = { Icon(Icons.Rounded.Forum, null) }, onClick = { menu = false; openTasks() })
+                DropdownMenuItem(text = { Text("Bot profile") }, leadingIcon = { Icon(Icons.Rounded.Person, null) }, onClick = { menu = false; openProfile() })
             }
         }
+    }
+}
+
+@Composable
+private fun RoundFace(bot: Bot, state: WorkspaceState) {
+    val tint = BotColors.of(bot.color)
+    val ground = if (LocalDusk.current.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
+    Box(Modifier.size(44.dp).background(ground, CircleShape), contentAlignment = Alignment.Center) {
+        PixelSprite(bot.body, tint, Modifier.size(26.dp), bot.mood(state))
     }
 }

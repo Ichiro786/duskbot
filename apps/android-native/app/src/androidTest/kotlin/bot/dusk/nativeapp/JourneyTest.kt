@@ -159,6 +159,7 @@ class JourneyTest {
         await("home")
 
         usePreset("Ink")
+        tag("mode.Light").performClick()
         back(); back()
         await("home")
         saveShot("09-home-ink")

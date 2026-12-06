@@ -137,7 +137,7 @@ fun DuskTheme(appearance: Appearance, content: @Composable () -> Unit) {
             appearance.haptics, appearance.reducedMotion)
         appearance.preset == Preset.Ink -> DuskTokens(appearance.preset, dark, black,
             if (dark) Color(0xFF2A2A2E) else Color(0xFF18181B), if (dark) Color(0xFFF4F4F5) else Color(0xFFFAFAFA),
-            Color.Transparent, scheme.onSurface,
+            when { black -> Color(0xFF161618); dark -> Color(0xFF1F1F23); else -> Color(0xFFF0F0F2) }, scheme.onSurface,
             scheme.surface.copy(alpha = 0.78f), scheme.onSurface.copy(alpha = if (dark) 0.12f else 0.08f), Color.Black.copy(alpha = if (dark) 0.8f else 0.18f),
             appearance.haptics, appearance.reducedMotion)
         appearance.preset == Preset.Amoled -> DuskTokens(appearance.preset, dark, black,

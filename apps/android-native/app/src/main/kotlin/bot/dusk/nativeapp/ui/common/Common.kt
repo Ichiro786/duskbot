@@ -27,8 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,21 +123,24 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, modifier: M
     AnimatedVisibility(!online && settled, modifier, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(link) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        val scheme = MaterialTheme.colorScheme
+        val trouble = link !is Link.Connecting
+        val ground = if (trouble) scheme.errorContainer else scheme.secondaryContainer
+        val ink = if (trouble) scheme.onErrorContainer else scheme.onSecondaryContainer
         Row(
             Modifier
                 .padding(horizontal = 16.dp, vertical = 6.dp)
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(20.dp), elevated = false)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .background(ground, RoundedCornerShape(28.dp))
+                .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)
                 .testTag("connection.banner"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (link) {
-                is Link.Connecting -> LoadingIndicator(Modifier.size(24.dp))
-                is Link.Removed -> Icon(Icons.Rounded.LinkOff, null, tint = MaterialTheme.colorScheme.error)
-                else -> Icon(Icons.Rounded.CloudOff, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                is Link.Removed -> Icon(Icons.Rounded.LinkOff, null, tint = ink)
+                else -> CircularProgressIndicator(Modifier.size(24.dp), color = ink, trackColor = ink.copy(alpha = 0.2f), strokeWidth = 3.dp)
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 val title = when (link) {
                     is Link.Connecting -> "Reconnecting to $place"
@@ -143,20 +148,26 @@ fun ConnectionBanner(link: Link, place: String, onRetry: () -> Unit, modifier: M
                     is Link.Offline -> link.reason
                     else -> ""
                 }
-                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 2)
                 if (link is Link.Offline) {
                     val seconds = ((link.retryAt - now) / 1000).coerceAtLeast(0)
-                    Text(if (seconds > 0) "Trying again in ${duration(seconds)}" else "Trying again", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (seconds > 0) "Still linked. Trying again in ${duration(seconds)}" else "Still linked. Trying again",
+                        style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.85f),
+                    )
                 }
-                if (link is Link.Removed) Text("Pair again from the computer to keep using it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (link is Link.Removed) Text("Pair again from the computer to keep using it", style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.85f))
             }
-            if (link is Link.Offline) TextButton(onClick = onRetry) { Text("Retry") }
+            if (link is Link.Offline) {
+                Spacer(Modifier.width(8.dp))
+                Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)) { Text("Try now") }
+            }
         }
     }
 }
 
 private fun duration(seconds: Long): String = when {
-    seconds < 60 -> "${seconds}s"
+    seconds < 60 -> "$seconds s"
     seconds < 3600 -> "${seconds / 60}m ${seconds % 60}s"
     else -> "${seconds / 3600}h ${(seconds % 3600) / 60}m"
 }

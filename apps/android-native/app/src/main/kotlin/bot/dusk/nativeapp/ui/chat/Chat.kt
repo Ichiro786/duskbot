@@ -212,7 +212,6 @@ private fun Conversation(
     val live = state.streaming[threadId]
     val entries = remember(messages) { timeline(messages.orEmpty()).asReversed() }
     val reader = rememberReader()
-    val tonal = LocalDusk.current.preset == Preset.Tonal
     val hasMore = if (bot != null) bot.hasMore && threadId !in state.noOlder else threadId !in state.noOlder && !messages.isNullOrEmpty()
     val loadingOlder = threadId in state.olderLoading
     val showLive = live != null || working
@@ -297,7 +296,7 @@ private fun Conversation(
                     ) {
                     entry.opensAt?.let { SessionLabel(it) }
                     when {
-                        entry is Entry.Steps -> StepsChip(entry.steps)
+                        entry is Entry.Steps -> StepsChip(entry.steps, running = working && entry === entries.firstOrNull())
                         message.card != null -> CardView(message, ws, bot?.id, threadId)
                         else -> Bubble(
                             message, ws, bot?.id, threadId,
@@ -329,13 +328,8 @@ private fun Conversation(
             }
         }
 
-        if (!tonal) Box(
-            Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 96.dp).align(Alignment.TopCenter)
-                .background(Brush.verticalGradient(0f to MaterialTheme.colorScheme.background, 0.62f to MaterialTheme.colorScheme.background.copy(alpha = 0.86f), 1f to Color.Transparent)),
-        )
         Column(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
-            if (tonal) TonalChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
-            else ChatHeader(state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
+            ChatBar(LocalDusk.current.preset, state, bot, roomName, members.size, onBack, openProfile, openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } })
             ConnectionBanner(state.link, ws.saved.place.label, ws::retry)
         }
 
@@ -388,47 +382,6 @@ private fun shareText(context: android.content.Context, text: String) {
 }
 
 private fun roomIdOf(state: WorkspaceState, threadId: String) = state.rooms.firstOrNull { it.threadId == threadId }?.id
-
-@Composable
-private fun ChatHeader(
-    state: WorkspaceState,
-    bot: Bot?,
-    roomName: String?,
-    memberCount: Int,
-    onBack: () -> Unit,
-    openProfile: () -> Unit,
-    openTasks: () -> Unit,
-    newTask: () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, Modifier.testTag("back"))
-        Spacer(Modifier.width(8.dp))
-        Row(
-            Modifier.weight(1f).glass(RoundedCornerShape(28.dp))
-                .let { if (bot != null) it.clickable(role = Role.Button, onClickLabel = "Open profile", onClick = openProfile) else it }
-                .padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp)
-                .testTag("chat.header"),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (bot != null) BotAvatar(bot.name, bot.body, bot.color, 36.dp, mood = bot.mood(state))
-            else Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.secondaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Forum, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(bot?.name ?: roomName ?: "Room", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = if (bot != null) bot.task?.title?.takeIf { it.isNotBlank() } ?: bot.status(state) else "$memberCount bots"
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (bot != null) {
-            Spacer(Modifier.width(8.dp))
-            GlassIconButton(Icons.Rounded.Forum, "Conversations", openTasks, Modifier.testTag("chat.tasks"))
-            Spacer(Modifier.width(8.dp))
-            GlassIconButton(Icons.Rounded.Add, "New conversation", newTask, Modifier.testTag("chat.new"))
-        }
-    }
-}
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
