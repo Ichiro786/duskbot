@@ -40,6 +40,25 @@ The view also gained:
 
 Rotation no longer recreates the activity (`configChanges`).
 
+## Typing on the page
+
+Found on the CI emulator once the page showed:
+
+- **Text arrived twice.** The hidden field the phone types into reset itself after every change. A keyboard that is
+  composing a word, or a second delivery of the same change, then sent the same text again: Google's box read
+  "pixel artpixel art". The field now keeps what the keyboard composes and sends only the difference
+  (`typedEdit`), so a repeated delivery sends nothing.
+- **Inputs could be queued out of order.** Each input was queued from its own coroutine. They are now queued at once,
+  in the order they happen.
+- **Titles a script sets later were not shown.** Chrome's `targetInfoChanged` follows the address, not the title, so a
+  page that changed its title after a same-document navigation kept its old title in every live view, the desktop's
+  too. The workspace now reads titles back shortly after each navigation and load while someone watches
+  (`server/browser/service.ts`), and a page reports a changed title (`CdpPage.onTitle`).
+
+Open: after Return on Google's home page the results show, but the workspace sends no new address or title for that
+navigation, so the address bar keeps "Google · google.com" until the next navigation the workspace sees. The cause is
+not found yet.
+
 ## Verification
 
 | What | How | Category |
