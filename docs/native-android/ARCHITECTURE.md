@@ -55,8 +55,12 @@ MainActivity ──> AppRoot(model) ──> NavHost (screens)
 ```
 
 - `Workspace.run` connects, re-learns routes (`GET /api/mobile/routes`), listens, and backs off 1 s, 5 s, 15 s, 60 s,
-  3 min, 10 min and 30 min while offline. **Retry** skips the wait. A 401 means the phone was removed: the place shows
+  3 min, 10 min and 30 min while offline. **Try now** skips the wait. A 401 means the phone was removed: the place shows
   as removed instead of retrying.
+- `AppModel` listens for the default network and for the app coming to the foreground. Either one skips the backoff
+  wait at once. A switch to a different network (Wi-Fi to mobile data, say) also drops the live event stream and
+  reconnects, so routes are raced again on the new network instead of waiting for the old socket to time out. The
+  banner only appears after 2.5 s without a connection, so a quick reconnect never flashes it.
 - Sends are optimistic: the message shows at once as `local-<sendId>` and is replaced when the workspace echoes the
   same `sendId`. A failed send stays with **Retry** and **Discard**. A retry reuses the `sendId`, so the workspace never
   stores it twice.
@@ -68,9 +72,10 @@ MainActivity ──> AppRoot(model) ──> NavHost (screens)
 - **Theme**: `DuskTheme` picks the colour scheme in this order: a chosen skin, then Material You (API 31+), then the
   preset's fallback scheme. Black mode, and AMOLED Pixel in any dark mode, paint pure `#000` grounds.
   `LocalDusk` carries the preset's bubble colours and glass tints. The text size scales `LocalDensity.fontScale`.
-- **Presets**: AMOLED Pixel (the fresh-install default: a pinned-bot carousel, tonal bubbles), Tonal Expressive (a
-  Chats list of segmented rows, cookie-shaped pinned bots, folders, unbubbled replies under a flat app bar) and Quiet
-  Ink (dense hairline lists, flat bot text). A preset is layout and style only: the colour mode (System, Light, Dark
+- **Presets**: AMOLED Pixel (the fresh-install default: "Your bots" with a pinned-bot carousel, then every chat and
+  room by recency on a flat list, tonal bubbles under a glass chat bar), Tonal Expressive (a Chats list of segmented
+  rows, cookie-shaped pinned bots, folders, unbubbled replies under a flat app bar) and Quiet Ink (bare pixel sprites
+  on paper, the same flat list, grey bot bubbles and black user bubbles). A preset is layout and style only: the colour mode (System, Light, Dark
   or Black) is a separate setting, so every preset works in every mode. The screens are shared
   and read `LocalDusk.current.preset` only where the layout differs.
 - **Glass**: `Modifier.glass` blurs whatever the screen's `hazeSource` draws behind it, using Haze 1.6 and RenderEffect

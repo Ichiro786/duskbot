@@ -19,11 +19,11 @@ Verification column:
 | 4 | App links | Partial | `duskbot://pair`, `duskbot://open?bot=&thread=`, shared `https://dusk.bot` links pasted or scanned | `https://dusk.bot` intent filters with autoVerify: `assetlinks.json` would have to list this app's signing key (a backend change) | unit (link parsing) |
 | 5 | Several places | Done | Pair many, switch from home or settings, forget (tells the workspace first) | Renaming a place | emulator (pairing), CI build only (switch, forget) |
 | 6 | Route racing, re-learning routes | Done | Companion, https and relay racing; routes re-learned on every connect; last-used route first | WebRTC transport | unit, interop |
-| 7 | Unreachable, removed, offline | Partial | Banner with reason, countdown and Retry; removed state on 401 | Waking dusk clouds (`/api/cloud/wake`) | CI build only |
+| 7 | Unreachable, removed, offline | Partial | Card with reason, countdown and Try now, shown after 2.5 s offline; reconnects at once when the network changes or the app comes back to the foreground; removed state on 401 | Waking dusk clouds (`/api/cloud/wake`) | CI build only |
 | 8 | Quiet resume, presence | Partial | Notices while backgrounded become notifications | Presence beats | CI build only |
 | 9 | Account sign-in, cloud picker | Not built | | The account service is not live (`mobile-readiness.md`) | |
 | 10 | AI data consent | Not built | | First-run consent screen | |
-| 11 | Home | Partial | Pinned carousel (AMOLED); Chats list with cookie pinned bots, segmented rows, unread counts and folders that open and close (Tonal); dense list (Ink); sections, rooms, unread, working, waiting; long-press pin/unpin and mark read/unread | Drag reorder, pull to refresh, open on desktop | emulator |
+| 11 | Home | Partial | Every bot and room by recency in each style, with folders that open and close, needs-you, working and unread states and unread counts: a pinned carousel with bot and room counts (AMOLED), cookie pinned bots and segmented rows (Tonal), bare sprites on paper (Ink); long-press pin/unpin and mark read/unread | Drag reorder, pull to refresh, open on desktop | emulator |
 | 12 | Search | Done | Every conversation through `/api/search`; a hit opens its conversation and highlights the message | Recent searches | emulator (search screen) |
 | 13 | New bot | Done | Name, colour, body with a live preview | | CI build only |
 | 14 | Chat | Partial | History with paging back, session labels, streaming, markdown (headings, lists, tasks, quotes, tables, code with highlighting and copy), tool steps folded into an expandable chip, stop, failed sends with retry and discard | Thinking blocks, digests, steer and queued messages | unit (markdown, timeline), emulator (history, send) |
