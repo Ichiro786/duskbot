@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +76,7 @@ import bot.dusk.nativeapp.AppModel
 import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.data.WorkspaceState
 import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.protocol.HomeLayout
 import bot.dusk.nativeapp.protocol.Room
 import bot.dusk.nativeapp.ui.LocalModel
 import bot.dusk.nativeapp.ui.avatar.BotAvatar
@@ -127,9 +129,25 @@ fun HomeScreen(
     val state by ws.state.collectAsStateWithLifecycle()
     val preset = LocalDusk.current.home
     val haze = LocalHaze.current
-    val pinned = state.bots.filter { it.pinned && !it.hidden }
+    val placeId = ws.saved.place.id
+    val layout by remember(placeId) { model.homeLayout(placeId) }.collectAsStateWithLifecycle(HomeLayout())
+    val lists = remember(state.bots, state.rooms, layout) { homeLists(state, layout) }
     val home = remember(ws) { HomeControl() }
-    BackHandler(enabled = home.selecting || home.reordering) { home.clear(); home.reordering = false }
+    SideEffect {
+        home.pinnedRooms = layout.pinnedRooms
+        home.pinnedCount = lists.pinned.size
+        home.chatCount = lists.chats.size
+        home.pinRoom = { roomId, on -> model.saveHomeLayout(placeId, layout.pin(roomId, on)) }
+    }
+    val saveOrder = { order: List<String> ->
+        model.saveHomeLayout(placeId, layout.moved(lists.keys, order))
+        ws.reorder(order.filterNot { it.startsWith(HomeLayout.ROOM) })
+    }
+    BackHandler(enabled = home.selecting || home.reordering != null) { home.clear(); home.reordering = null }
+    val group = home.reordering?.takeIf { (if (it == Reorder.Pinned) lists.pinned else lists.chats).size > 1 }
+    val moving = if (group == Reorder.Pinned) lists.pinned else lists.chats
+    val reorder = remember(group, moving.map { it.key }.toSet()) { ReorderState(moving.map { it.key }) }
+    val stop = { home.reordering = null }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
     val placeList = places?.places?.map { it.place.id to it.shown }.orEmpty()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -176,15 +194,15 @@ fun HomeScreen(
             } else {
                 val toggle = { name: String -> collapsed = if (name in collapsed) collapsed - name else collapsed + name }
                 val enter = { room: Room -> openRoom(room.id) }
-                val tiles = if (home.reordering && pinned.size > 1) {
-                    item(key = "reorder") { PinnedReorder(pinned, ws::reorder) { home.reordering = false } }
-                    emptyList<Bot>()
-                } else pinned
+                if (group == Reorder.Pinned) reorderRows("Drag to reorder pinned", moving, state, reorder, saveOrder, stop)
+                val tiles = if (group == Reorder.Pinned) emptyList() else lists.pinned
+                val chats = if (group == Reorder.Chats) emptyList() else lists.chats
                 when (preset) {
-                    Preset.Tonal -> tonalHome(state, tiles, collapsed.toSet(), toggle, open, enter)
-                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, collapsed.toSet(), toggle, open, enter)
-                    Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, collapsed.toSet(), toggle, open, enter)
+                    Preset.Tonal -> tonalHome(state, tiles, chats, collapsed.toSet(), toggle, open, enter)
+                    Preset.Amoled -> flatHome(FlatStyle.Pixel, state, tiles, chats, collapsed.toSet(), toggle, open, enter)
+                    Preset.Ink -> flatHome(FlatStyle.Ink, state, tiles, chats, collapsed.toSet(), toggle, open, enter)
                 }
+                if (group == Reorder.Chats) reorderRows("Drag to reorder chats", moving, state, reorder, saveOrder, stop)
             }
         }
         if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
@@ -214,7 +232,6 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
     val ws = workspace ?: return
     val home = LocalHome.current
     GlassDropdown(expanded, onDismiss, tag = "home.bot.menu") {
-        val pinnedCount = ws.state.value.bots.count { it.pinned && !it.hidden }
         listOfNotNull(
             MenuAction(if (bot.pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.bot.pin") {
                 ws.patchBot(bot.id, buildJsonObject { put("pinned", JsonPrimitive(!bot.pinned)) })
@@ -223,10 +240,37 @@ fun BotMenu(bot: Bot, expanded: Boolean, onDismiss: () -> Unit) {
                 if (bot.unread) ws.act { it.markRead(bot.id, null, bot.threadId) }
                 else ws.patchBot(bot.id, buildJsonObject { put("unread", JsonPrimitive(true)) })
             },
-            if (bot.pinned && pinnedCount > 1) MenuAction("Reorder pinned", Icons.Rounded.SwapVert, "home.bot.reorder") { home.reordering = true } else null,
+            reorderAction(home, bot.pinned, "home.bot.reorder"),
             if (!bot.pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.bot.select") { home.toggle(bot.id) } else null,
             MenuDivider,
             MenuAction("New room with ${bot.name}", Icons.Rounded.GroupAdd, "home.bot.room") { home.newRoom = setOf(bot.id) },
+        )
+    }
+}
+
+private fun reorderAction(home: HomeControl, pinned: Boolean, tag: String): MenuAction? = when {
+    pinned && home.pinnedCount > 1 -> MenuAction("Reorder pinned", Icons.Rounded.SwapVert, tag) { home.reordering = Reorder.Pinned }
+    !pinned && home.chatCount > 1 -> MenuAction("Reorder chats", Icons.Rounded.SwapVert, tag) { home.reordering = Reorder.Chats }
+    else -> null
+}
+
+fun Room.members(state: WorkspaceState): List<Bot> = memberIds.mapNotNull { id -> state.bots.firstOrNull { it.id == id } }
+
+fun Room.title(members: List<Bot>): String = name.ifBlank { members.joinToString { it.name } }
+
+/** A room's hold menu. Its pin is this phone's own: the workspace keeps no pins for rooms. */
+@Composable
+fun RoomMenu(room: Room, expanded: Boolean, onDismiss: () -> Unit) {
+    val workspace by LocalModel.current.workspace.collectAsStateWithLifecycle()
+    val ws = workspace ?: return
+    val home = LocalHome.current
+    val pinned = room.id in home.pinnedRooms
+    GlassDropdown(expanded, onDismiss, tag = "home.room.menu") {
+        listOfNotNull(
+            MenuAction(if (pinned) "Unpin" else "Pin to the top", Icons.Rounded.PushPin, "home.room.pin") { home.pinRoom(room.id, !pinned) },
+            if (room.unread) MenuAction("Mark as read", Icons.Rounded.MarkChatRead, "home.room.read") { ws.act { it.markRead(null, room.id, room.threadId) } } else null,
+            reorderAction(home, pinned, "home.room.reorder"),
+            if (!pinned) MenuAction("Select", Icons.Rounded.CheckCircle, "home.room.select") { home.toggle("${HomeLayout.ROOM}${room.id}") } else null,
         )
     }
 }

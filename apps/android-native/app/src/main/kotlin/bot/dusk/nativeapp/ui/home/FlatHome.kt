@@ -115,19 +115,25 @@ fun FlatHeader(
 fun LazyListScope.flatHome(
     style: FlatStyle,
     state: WorkspaceState,
-    pinned: List<Bot>,
+    pinned: List<ChatEntry>,
+    entries: List<ChatEntry>,
     collapsed: Set<String>,
     toggle: (String) -> Unit,
     open: (Bot) -> Unit,
     openRoom: (Room) -> Unit,
 ) {
     if (pinned.isNotEmpty()) {
-        if (style == FlatStyle.Pixel) item(key = "pinned") { PixelCarousel(pinned, state, open) }
+        if (style == FlatStyle.Pixel) item(key = "pinned") { PixelCarousel(pinned, state, open, openRoom) }
         else {
             item(key = "pinned-label") { Label("Pinned") }
             item(key = "pinned") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("home.pinned")) {
-                    items(pinned, key = { it.id }) { bot -> BareTile(bot, state) { open(bot) } }
+                    items(pinned, key = { it.key }) { entry ->
+                        when (entry) {
+                            is ChatEntry.OfBot -> BareTile(entry.bot, state) { open(entry.bot) }
+                            is ChatEntry.OfRoom -> BareRoomTile(entry.room, state) { openRoom(entry.room) }
+                        }
+                    }
                 }
             }
         }
@@ -146,7 +152,6 @@ fun LazyListScope.flatHome(
             }
         }
     }
-    val entries = chatEntries(state)
     entries.filter { it.section == null }.forEach { entry ->
         item(key = entry.key) { FlatRow(entry, state, style, open, openRoom, Modifier.animateItem()) }
     }
@@ -165,7 +170,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun PixelCarousel(pinned: List<Bot>, state: WorkspaceState, open: (Bot) -> Unit) {
+private fun PixelCarousel(pinned: List<ChatEntry>, state: WorkspaceState, open: (Bot) -> Unit, openRoom: (Room) -> Unit) {
     val carousel = rememberCarouselState { pinned.size }
     HorizontalMultiBrowseCarousel(
         state = carousel,
@@ -174,8 +179,10 @@ private fun PixelCarousel(pinned: List<Bot>, state: WorkspaceState, open: (Bot) 
         contentPadding = PaddingValues(horizontal = 16.dp),
         modifier = Modifier.fillMaxWidth().height(196.dp).padding(top = 12.dp).testTag("home.carousel"),
     ) { index ->
-        val bot = pinned[index]
-        PixelTile(bot, state, Modifier.maskClip(RoundedCornerShape(32.dp))) { open(bot) }
+        when (val entry = pinned[index]) {
+            is ChatEntry.OfBot -> PixelTile(entry.bot, state, Modifier.maskClip(RoundedCornerShape(32.dp))) { open(entry.bot) }
+            is ChatEntry.OfRoom -> PixelRoomTile(entry.room, state, Modifier.maskClip(RoundedCornerShape(32.dp))) { openRoom(entry.room) }
+        }
     }
 }
 
@@ -211,6 +218,61 @@ private fun PixelTile(bot: Bot, state: WorkspaceState, modifier: Modifier, onCli
             }
         }
         BotMenu(bot, menu) { menu = false }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PixelRoomTile(room: Room, state: WorkspaceState, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = rememberHaptic()
+    var menu by remember { mutableStateOf(false) }
+    val press = remember { MutableInteractionSource() }
+    val members = room.members(state)
+    val working = room.working || room.threadId in state.working
+    Box(
+        modifier.fillMaxSize().pressScale(press, 0.96f).background(scheme.surfaceContainerHigh)
+            .combinedClickable(press, LocalIndication.current, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 18.dp).testTag("tile.room.${room.name}"),
+    ) {
+        RoomAvatar(members, 64.dp, Modifier.align(Alignment.TopStart))
+        if (working) CircularProgressIndicator(Modifier.align(Alignment.TopEnd).size(18.dp), color = scheme.onSurface, strokeWidth = 2.dp)
+        Column(Modifier.align(Alignment.BottomStart)) {
+            Text(room.title(members), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val sub = when {
+                working -> "Working…"
+                room.unread -> "New messages"
+                else -> members.joinToString { it.name }
+            }
+            Text(sub, style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        RoomMenu(room, menu) { menu = false }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BareRoomTile(room: Room, state: WorkspaceState, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    var menu by remember { mutableStateOf(false) }
+    val press = remember { MutableInteractionSource() }
+    val members = room.members(state)
+    Column(
+        Modifier.width(86.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .padding(vertical = 8.dp).testTag("tile.room.${room.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+            RoomAvatar(members, 52.dp)
+            if (room.unread) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).size(11.dp).background(MaterialTheme.colorScheme.onSurface, CircleShape))
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            room.title(members), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+            fontWeight = if (room.unread) FontWeight.Bold else FontWeight.Normal,
+        )
+        RoomMenu(room, menu) { menu = false }
     }
 }
 
@@ -265,9 +327,7 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
                     },
                     onLongClick = {
                         haptic(Haptic.LONG)
-                        val pick = home.selecting || entry is ChatEntry.OfRoom
-                        if (pick) home.toggle(entry.key)
-                        menu = !pick
+                        if (home.selecting) home.toggle(entry.key) else menu = true
                     },
                 )
                 .semantics { if (home.selecting) selected = picked }
@@ -281,7 +341,10 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
             }
             if (home.selecting) SelectMark(picked)
         }
-        if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu) { menu = false }
+        when (entry) {
+            is ChatEntry.OfBot -> BotMenu(entry.bot, menu) { menu = false }
+            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu) { menu = false }
+        }
     }
 }
 

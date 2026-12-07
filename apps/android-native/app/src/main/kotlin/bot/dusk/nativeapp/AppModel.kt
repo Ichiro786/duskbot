@@ -21,6 +21,7 @@ import bot.dusk.nativeapp.data.Vault
 import bot.dusk.nativeapp.data.VaultContents
 import bot.dusk.nativeapp.data.Workspace
 import bot.dusk.nativeapp.protocol.AccountClient
+import bot.dusk.nativeapp.protocol.HomeLayout
 import bot.dusk.nativeapp.protocol.AccountDevice
 import bot.dusk.nativeapp.protocol.Codec
 import bot.dusk.nativeapp.protocol.DeviceInfo
@@ -34,6 +35,7 @@ import bot.dusk.nativeapp.protocol.Scanned
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -116,6 +118,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun setWakeOnOpen(on: Boolean) {
         val id = _workspace.value?.saved?.place?.id ?: return
         viewModelScope.launch { settings.setWakeOnOpen(id, on) }
+    }
+
+    /** How this workspace's home is arranged on this phone. */
+    fun homeLayout(placeId: String): Flow<HomeLayout> = settings.homeLayout(placeId)
+    fun saveHomeLayout(placeId: String, layout: HomeLayout) {
+        viewModelScope.launch { settings.setHomeLayout(placeId, layout) }
     }
 
     init {

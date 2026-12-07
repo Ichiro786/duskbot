@@ -37,6 +37,8 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import bot.dusk.nativeapp.ui.chat.ComposerTags
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -349,6 +351,39 @@ class JourneyTest {
         rule.waitUntil(15_000) { has("room.Crew") }
         Thread.sleep(400)
         saveShot("43-home-room")
+
+        val placeId = ws.saved.place.id
+        fun layout() = runBlocking { model.homeLayout(placeId).first() }
+        rule.onNodeWithTag("room.Crew").performScrollTo().performTouchInput { longClick() }
+        await("home.room.menu")
+        tag("home.room.pin").performClick()
+        rule.waitUntil(15_000) { has("tile.room.Crew") && !has("room.Crew") }
+        assertTrue("a pinned room is kept for this workspace", ws.state.value.rooms.first { it.name == "Crew" }.id in layout().pinnedRooms)
+        Thread.sleep(400)
+        saveShot("44-home-room-pinned")
+
+        val loose = ws.state.value.bots.filter { !it.pinned && !it.hidden }.map { it.name }
+        assertTrue("the fixture leaves two bots unpinned", loose.size >= 2)
+        rule.onNodeWithTag("row.${loose[0]}").performScrollTo().performTouchInput { longClick() }
+        await("home.bot.menu")
+        tag("home.bot.reorder").performClick()
+        await("reorder.${loose[0]}")
+        val rowPx = 64f * rule.activity.resources.displayMetrics.density
+        rule.onNodeWithTag("reorder.${loose[0]}").performScrollTo().performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200)
+            repeat(30) { moveBy(Offset(0f, rowPx * 1.2f / 30f)) }
+            up()
+        }
+        rule.waitUntil(15_000) { layout().order.let { it.indexOf(loose[0].let { n -> ws.state.value.bots.first { b -> b.name == n }.id }) > it.indexOf(ws.state.value.bots.first { b -> b.name == loose[1] }.id) } }
+        Thread.sleep(400)
+        saveShot("45-chats-reorder")
+        tag("home.reorder.done").performClick()
+        rule.waitUntil(10_000) { !has("home.reorder") }
+        rule.onNodeWithTag("tile.room.Crew").performTouchInput { longClick() }
+        await("home.room.menu")
+        tag("home.room.pin").performClick()
+        rule.waitUntil(15_000) { has("room.Crew") && !has("tile.room.Crew") }
     }
 
     private fun walk() {

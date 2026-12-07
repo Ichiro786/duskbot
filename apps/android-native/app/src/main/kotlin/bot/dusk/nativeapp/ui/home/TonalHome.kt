@@ -61,6 +61,7 @@ import bot.dusk.nativeapp.data.Link
 import bot.dusk.nativeapp.ui.common.dot
 import bot.dusk.nativeapp.data.WorkspaceState
 import bot.dusk.nativeapp.protocol.Bot
+import bot.dusk.nativeapp.protocol.HomeLayout
 import bot.dusk.nativeapp.protocol.Room
 import bot.dusk.nativeapp.ui.avatar.Mood
 import bot.dusk.nativeapp.ui.avatar.PixelSprite
@@ -95,9 +96,25 @@ sealed interface ChatEntry {
 
 fun Bot.unreadChats(): Int = tasks.count { it.unread && !it.hidden && !it.archived }.coerceAtLeast(if (unread) 1 else 0)
 
-/** The chats under the pinned bots: each other bot once, in the fleet's saved order, then the rooms, newest first. */
-fun chatEntries(state: WorkspaceState): List<ChatEntry> =
-    state.bots.filter { !it.hidden && !it.pinned }.map { ChatEntry.OfBot(it) } + state.rooms.map { ChatEntry.OfRoom(it) }.sortedByDescending { it.at }
+/** The home's two groups as this phone arranges them: pinned bots and rooms, then every other chat once. */
+data class HomeLists(val pinned: List<ChatEntry>, val chats: List<ChatEntry>) {
+    val keys get() = (pinned + chats).map { it.key }
+}
+
+/** By default bots keep the fleet's saved order and rooms come after them, newest first; a saved [layout] overrides both. */
+fun homeLists(state: WorkspaceState, layout: HomeLayout): HomeLists {
+    val bots = state.bots.filter { !it.hidden }
+    val rooms = state.rooms.map { ChatEntry.OfRoom(it) }.sortedByDescending { it.at }
+    val (pinnedRooms, otherRooms) = rooms.partition { it.room.id in layout.pinnedRooms }
+    fun arranged(list: List<ChatEntry>): List<ChatEntry> {
+        val byKey = list.associateBy { it.key }
+        return layout.arranged(list.map { it.key }).map(byKey::getValue)
+    }
+    return HomeLists(
+        arranged(bots.filter { it.pinned }.map { ChatEntry.OfBot(it) } + pinnedRooms),
+        arranged(bots.filter { !it.pinned }.map { ChatEntry.OfBot(it) } + otherRooms),
+    )
+}
 
 @Composable
 fun TonalHeader(
@@ -119,7 +136,8 @@ fun TonalHeader(
 
 fun LazyListScope.tonalHome(
     state: WorkspaceState,
-    pinned: List<Bot>,
+    pinned: List<ChatEntry>,
+    entries: List<ChatEntry>,
     collapsed: Set<String>,
     toggle: (String) -> Unit,
     open: (Bot) -> Unit,
@@ -129,11 +147,15 @@ fun LazyListScope.tonalHome(
         item(key = "pinned-label") { Label("Pinned") }
         item(key = "pinned") {
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("home.pinned")) {
-                items(pinned, key = { it.id }) { bot -> PinnedCookie(bot, state) { open(bot) } }
+                items(pinned, key = { it.key }) { entry ->
+                    when (entry) {
+                        is ChatEntry.OfBot -> PinnedCookie(entry.bot, state) { open(entry.bot) }
+                        is ChatEntry.OfRoom -> PinnedRoomCookie(entry.room, state) { openRoom(entry.room) }
+                    }
+                }
             }
         }
     }
-    val entries = chatEntries(state)
     val loose = entries.filter { it.section == null }
     val sections = entries.filter { it.section != null }.groupBy { it.section!! }
     val rows = buildList<@Composable (top: Boolean, bottom: Boolean) -> Unit> {
@@ -200,6 +222,40 @@ private fun PinnedCookie(bot: Bot, state: WorkspaceState, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedRoomCookie(room: Room, state: WorkspaceState, onClick: () -> Unit) {
+    val haptic = rememberHaptic()
+    val scheme = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    val press = remember { MutableInteractionSource() }
+    val members = room.members(state)
+    Column(
+        Modifier.width(84.dp).pressScale(press, 0.9f).clip(RoundedCornerShape(20.dp))
+            .combinedClickable(press, LocalIndication.current, role = Role.Button, onClick = { haptic(Haptic.TAP); onClick() }, onLongClick = { haptic(Haptic.LONG); menu = true })
+            .padding(vertical = 6.dp).testTag("tile.room.${room.name}"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(68.dp)) {
+            Box(Modifier.size(68.dp).clip(Cookie9).background(scheme.surfaceContainerHighest), contentAlignment = Alignment.Center) {
+                RoomAvatar(members, 42.dp)
+            }
+            val ring = scheme.surfaceContainer
+            when {
+                room.working || room.threadId in state.working -> Box(
+                    Modifier.align(Alignment.BottomEnd).offset(x = 2.dp, y = 2.dp).size(22.dp).background(ring, CircleShape).padding(3.dp),
+                ) { CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp)) }
+                room.unread -> Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 1.dp, y = (-1).dp).size(15.dp).background(ring, CircleShape).padding(2.5.dp).background(scheme.primary, CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(room.title(members), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        RoomMenu(room, menu) { menu = false }
+    }
+}
+
 @Composable
 private fun Segment(top: Boolean, bottom: Boolean, modifier: Modifier = Modifier, picked: Boolean = false, content: @Composable () -> Unit) {
     val dusk = LocalDusk.current
@@ -243,9 +299,7 @@ private fun EntryRow(
                     },
                     onLongClick = {
                         haptic(Haptic.LONG)
-                        val pick = home.selecting || entry is ChatEntry.OfRoom
-                        if (pick) home.toggle(entry.key)
-                        menu = !pick
+                        if (home.selecting) home.toggle(entry.key) else menu = true
                     },
                 )
                 .semantics { if (home.selecting) selected = picked }
@@ -259,7 +313,10 @@ private fun EntryRow(
             }
             if (home.selecting) SelectMark(picked)
         }
-        if (entry is ChatEntry.OfBot) BotMenu(entry.bot, menu) { menu = false }
+        when (entry) {
+            is ChatEntry.OfBot -> BotMenu(entry.bot, menu) { menu = false }
+            is ChatEntry.OfRoom -> RoomMenu(entry.room, menu) { menu = false }
+        }
     }
 }
 
