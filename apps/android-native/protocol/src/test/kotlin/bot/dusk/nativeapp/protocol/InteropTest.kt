@@ -156,7 +156,7 @@ class InteropTest {
 
         fun keep(name: String) { frame?.let { File(pages, "$name.jpg").writeBytes(it) } }
 
-        /** Takes the browser as a 412×700 phone and leaves it one tab, whatever the tests before left. A new tab is known by its address: its title can stay blank. */
+        /** Takes the browser as a 412×700 phone and leaves it one tab, whatever the tests before left. A page is known by its address: a slow or new tab's title can lag, and a 504 from a slow load still leaves it loading. */
         suspend fun open(url: String, newTab: Boolean = false, title: (String) -> Boolean) {
             until("ready") { viewer.isNotEmpty() }
             client.browserAction(botId, viewer, BrowserInput.simple("take"))
@@ -166,9 +166,12 @@ class InteropTest {
             until("one tab is left") { tabs.size == 1 }
             titles = emptyList()
             val before = addresses.size
-            client.browserAction(botId, viewer, if (newTab) BrowserInput.newTab(url) else BrowserInput.navigate(url))
-            if (newTab) until("$url opened in a new tab") { addresses.drop(before).any { it.startsWith(url) } }
-            else until("$url opened") { titles.any(title) }
+            try {
+                client.browserAction(botId, viewer, if (newTab) BrowserInput.newTab(url) else BrowserInput.navigate(url))
+            } catch (e: HttpError) {
+                if (e.status != 504) throw e
+            }
+            until("$url opened") { addresses.drop(before).any { it.startsWith(url) } || titles.any(title) }
             settle(2_000)
         }
 
