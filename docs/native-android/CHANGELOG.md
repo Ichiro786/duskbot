@@ -1,5 +1,38 @@
 # dusk native for Android: changes
 
+## 0.4.2
+
+### Chat
+
+- A reply's entrance and word-by-word reveal now play once, when it arrives. Before, a recent reply played again every
+  time it scrolled back into view, and history loaded after a reconnect could play too.
+  - Cause: whether to animate was decided inside each list row, whose state is dropped when the row scrolls away.
+  - Now the chat decides once per message: only messages that arrive live after the last one shown, and within the
+    last minute, animate.
+- Lighter scrolling, for less heat:
+  - only the newest message animates its size;
+  - the frosted glass blurs a downscaled copy of what is behind it (Haze's automatic input scale);
+  - no row replays its reveal, which re-parsed its text on every frame.
+- **Model and reasoning from the composer**: a chip above the composer shows the bot's model and reasoning level and
+  opens a frosted sheet:
+  - the reasoning levels the model offers;
+  - every engine's models, with unavailable ones greyed and the reason shown.
+  A choice is saved on the workspace for the conversation.
+
+### Providers (Settings → Providers)
+
+- Every AI the workspace knows, ready ones first, with its version and model count, or why it isn't ready. From here
+  you can:
+  - install it, when the workspace can install it itself, with progress;
+  - sign in by pasting a code (Claude) or with a device code;
+  - sign out;
+  - send a real one-line check;
+  - refresh its models.
+- Not here yet:
+  - **API keys.** A key must be sealed for the workspace before it leaves a device, and the phone can't seal one yet,
+    so the screen sends you to the computer and links the provider's key page.
+  - **Browser sign-ins that return to the computer** (ChatGPT) finish on the computer, and the screen says so.
+
 ## 0.4.1
 
 A reliability hotfix: a workspace on your own free InstaBox machine now wakes by itself. The UI and everything else are

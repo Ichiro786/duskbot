@@ -15,6 +15,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -56,6 +57,27 @@ class InteropTest {
         assertTrue(upload.path.isNotEmpty(), "upload saved")
         val hits = client.search("native $label")
         assertTrue(hits.isNotEmpty(), "search finds the sent message")
+    }
+
+    /** What Settings, Providers shows and does, as a paired phone may: list, check, refresh models, start a sign-in. */
+    @Test fun providers() = runBlocking {
+        val f = fixture
+        assumeTrue("no fixture", f != null)
+        val client = Connector(companion(f!!).place, companion(f).token, null).connect().client
+        val list = client.providers()
+        val claude = assertNotNull(list.firstOrNull { it.id == "claude" }, "the fixture's engine is listed")
+        assertTrue(claude.ready && claude.models > 0)
+        assertEquals(SignIn.PasteCode, claude.signIn)
+        assertTrue(list.none { it.driver == "not-a-real-driver" }, "unknown drivers are left out")
+        assertTrue(list.any { it.keyed && !it.ready }, "a provider waiting for its API key is listed")
+        assertEquals(true, client.checkProvider("claude").getOrThrow())
+        client.refreshProviderModels("claude")
+        assertNotNull(client.startSignIn("claude"))
+        val chatgpt = list.firstOrNull { it.id == "chatgpt" }
+        if (chatgpt != null) {
+            assertEquals(SignIn.OnComputer, chatgpt.signIn)
+            assertEquals(403, assertFailsWith<HttpError> { client.startSignIn("chatgpt") }.status)
+        }
     }
 
     @Test fun companionRoute() = runBlocking {
