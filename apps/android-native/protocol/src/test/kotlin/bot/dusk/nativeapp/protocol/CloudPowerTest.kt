@@ -99,53 +99,103 @@ class CloudPowerTest {
      * A stand-in for the Cloud edge in front of a sleeping home: reads answer "asleep"
      * and wake nothing; a credentialed POST that isn't a background hint starts the machine and is held until it answers.
      */
-    @Test fun wakesASleepingHomeThroughItsEdge() = runBlocking<Unit> {
+    /** A home behind dusk's edge: reads find it asleep, a credentialed POST wakes it after a hold. */
+    private class FakeEdge : AutoCloseable {
         val awake = AtomicBoolean(false)
         val wakes = AtomicInteger(0)
-        val seen = Collections.synchronizedList(mutableListOf<String>())
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            val method = exchange.requestMethod
-            val path = exchange.requestURI.path
-            val credentialed = exchange.requestHeaders.getFirst("Authorization") == "Bearer test-token"
-            val background = exchange.requestHeaders.getFirst("x-dusk-background") == "1"
-            seen += "$method $path"
-            fun answer(status: Int, body: String, vararg headers: Pair<String, String>) {
-                headers.forEach { (k, v) -> exchange.responseHeaders.add(k, v) }
-                val bytes = body.toByteArray()
-                exchange.sendResponseHeaders(status, bytes.size.toLong())
-                exchange.responseBody.use { it.write(bytes) }
-            }
-            when {
-                !credentialed -> answer(401, "{\"error\":\"unauthorized\"}", "content-type" to "application/json")
-                !awake.get() && method != "GET" && !background -> {
-                    wakes.incrementAndGet()
-                    Thread.sleep(1_200)
-                    awake.set(true)
-                    answer(200, "{\"ok\":true}", "content-type" to "application/json")
+        val seen: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val url get() = "http://127.0.0.1:${server.address.port}"
+
+        init {
+            server.createContext("/") { exchange ->
+                val method = exchange.requestMethod
+                val path = exchange.requestURI.path
+                val credentialed = exchange.requestHeaders.getFirst("Authorization") == "Bearer test-token"
+                val background = exchange.requestHeaders.getFirst("x-dusk-background") == "1"
+                seen += "$method $path"
+                fun answer(status: Int, body: String, vararg headers: Pair<String, String>) {
+                    headers.forEach { (k, v) -> exchange.responseHeaders.add(k, v) }
+                    val bytes = body.toByteArray()
+                    exchange.sendResponseHeaders(status, bytes.size.toLong())
+                    exchange.responseBody.use { it.write(bytes) }
                 }
-                !awake.get() -> answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "x-dusk-cloud-power" to "asleep", "retry-after" to "5", "content-type" to "text/plain")
-                path == "/api/bots" -> answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\"}],\"groups\":[],\"sections\":[],\"cursor\":\"1\"}", "content-type" to "application/json")
-                else -> answer(200, "{\"ok\":true}", "content-type" to "application/json")
+                when {
+                    !credentialed -> answer(401, "{\"error\":\"unauthorized\"}", "content-type" to "application/json")
+                    !awake.get() && method != "GET" && !background -> {
+                        wakes.incrementAndGet()
+                        Thread.sleep(1_200)
+                        awake.set(true)
+                        answer(200, "{\"ok\":true}", "content-type" to "application/json")
+                    }
+                    !awake.get() -> answer(503, "This dusk bot is asleep. It wakes when someone uses it.", "x-dusk-cloud-power" to "asleep", "retry-after" to "5", "content-type" to "text/plain")
+                    path == "/api/bots" -> answer(200, "{\"bots\":[{\"id\":\"b\",\"name\":\"Nova\",\"threadId\":\"t\"}],\"groups\":[],\"sections\":[],\"cursor\":\"1\"}", "content-type" to "application/json")
+                    else -> answer(200, "{\"ok\":true}", "content-type" to "application/json")
+                }
             }
+            server.start()
         }
-        server.start()
-        try {
-            val client = WorkspaceClient(DirectTransport("http://127.0.0.1:${server.address.port}", "test-token", "https"))
+
+        override fun close() = server.stop(0)
+    }
+
+    @Test fun wakesASleepingHomeThroughItsEdge() = runBlocking<Unit> {
+        FakeEdge().use { edge ->
+            val client = WorkspaceClient(DirectTransport(edge.url, "test-token", "https"))
             val asleep = runCatching { client.snapshot() }.exceptionOrNull()
             assertEquals(Power.Asleep, asleep?.power, "a read finds it asleep")
-            assertEquals(0, wakes.get(), "and does not wake it")
+            assertEquals(0, edge.wakes.get(), "and does not wake it")
             val stages = mutableListOf<WakeStage>()
             val outcome = CloudWake.untilReady({ Connected(client, client.snapshot(), "https") }, { client.wake() }, { stages += it }, {})
             val ready = assertIs<WakeOutcome.Ready>(outcome)
             assertEquals("Nova", ready.connected.snapshot.bots.single().name)
-            assertEquals(1, wakes.get())
+            assertEquals(1, edge.wakes.get())
             assertEquals(listOf(WakeStage.Waking, WakeStage.Starting), stages)
-            assertTrue("POST /api/cloud/wake" in seen)
+            assertTrue("POST /api/cloud/wake" in edge.seen)
             client.transport.close()
-        } finally {
-            server.stop(0)
         }
+    }
+
+    private fun deadAddress(): String = java.net.ServerSocket(0, 0, java.net.InetAddress.getLoopbackAddress()).use { "http://127.0.0.1:${it.localPort}" }
+
+    @Test fun theWakeGoesToTheEdgeWhateverRouteWorkedLast() = runBlocking<Unit> {
+        FakeEdge().use { edge ->
+            val lan = deadAddress()
+            val tunnel = deadAddress()
+            val place = Place(
+                id = "p", environmentId = "e", label = "Cloud", kind = "cloud", transport = "https", origin = edge.url,
+                via = listOf(Route.Local(lan, "lan", 0), Route.Https(tunnel)), addedAt = 0, lastRoute = tunnel,
+            )
+            val connector = Connector(place, "test-token", null)
+            assertEquals(listOf(tunnel, lan), connector.candidates().take(2).map { Pairing.routeKey(it) }, "the routes that answered before are tried first")
+            val asleep = runCatching { connector.connect() }.exceptionOrNull()
+            assertEquals(Power.Asleep, asleep?.power, "the edge's word wins over the dead routes")
+            assertEquals(edge.url, (connector.edge as Route.Https).url)
+            val outcome = CloudWake.untilReady({ connector.connect() }, { connector.wake() }, {}, {})
+            assertEquals("Nova", assertIs<WakeOutcome.Ready>(outcome).connected.snapshot.bots.single().name)
+            assertEquals(1, edge.wakes.get(), "one wake, at the edge")
+        }
+    }
+
+    @Test fun aWakeIsNeverSentToALanAddressOrTheRelay() {
+        val place = Place(
+            id = "p", environmentId = "e", label = "Cloud", kind = "cloud", transport = "https", origin = "https://d0.example",
+            via = listOf(Route.Local("http://192.168.1.4:8799", "lan", 0), Route.Https("https://tunnel.example")), addedAt = 0,
+            lastRoute = "http://192.168.1.4:8799",
+        )
+        assertEquals(listOf("https://d0.example", "https://tunnel.example"), Connector(place, "t", null).wakeRoutes().map { Pairing.routeKey(it) })
+    }
+
+    @Test fun aWakeThatNeverArrivedIsSentAgain() = runBlocking<Unit> {
+        var wakes = 0
+        var opens = 0
+        val outcome = CloudWake.untilReady(
+            open = { opens++; if (wakes < 2) throw java.net.SocketTimeoutException("still paused") else connected() },
+            wake = { wakes++; if (wakes == 1) throw java.net.ConnectException("refused") },
+            stage = {}, pause = {},
+        )
+        assertIs<WakeOutcome.Ready>(outcome)
+        assertEquals(2, wakes)
     }
 
     @Test fun refusalsCarryTheEdgesWord() {

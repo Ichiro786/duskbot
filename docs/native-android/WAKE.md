@@ -30,7 +30,10 @@ The older edge header, `x-omb-cloud-power`, is still read.
 
 `CloudWake.untilReady(open, wake, stage)` brings a home up:
 
-1. One wake request: `POST /api/cloud/wake {"intent":"click"}`, with a 40 s timeout to cover the edge's hold.
+1. One wake request: `POST /api/cloud/wake {"intent":"click"}`, with a 40 s timeout to cover the edge's hold. It goes
+   only to the public edge (`Connector.wake`): first the address whose refusal carried the edge's power word, then the
+   paired origin, then any other HTTPS route. A LAN address, the relay and the home's own tunnel are never asked,
+   because nothing there can start a paused machine. A wake that got no answer at all is sent again on the next try.
 2. Reads with bounded backoff (2, 4, 8, 15 and 30 s) while the machine starts. It wakes again only if a read finds the
    home asleep, which is what a wake that never took leaves behind.
 3. It stops at once on `Limited` (shows when the Cloud can wake again), `Gone` or `401`.
@@ -44,11 +47,23 @@ The older edge header, `x-omb-cloud-power`, is still read.
 | The person taps **Wake now** | Yes |
 | The app launches or comes to the foreground | Only with **Wake when you open dusk bot** on (per workspace, on by default) |
 | The network comes back or changes while the app is open | Same as foreground |
+| The app comes to the front while the workspace shows Offline | Same as foreground: the next try may wake it |
 | The app is in the background | Never |
 | The Cloud falls asleep while the app stays open | No. It shows "asleep" and waits for one of the above. A "power off" event from the workspace skips the offline backoff and goes straight to asleep |
 
 A Cloud found asleep with no reason to wake shows **Asleep** and sends nothing more, with no timer. Wake attempts are
 deduplicated: there is one connection loop per workspace, and a wake held by the edge is never asked again.
+
+## Why 0.3.0 did not wake a Cloud in daily use
+
+The wake went to the first route in the connection order: a LAN route if the home had one, else the route that worked
+last. A phone learns the home's routes after it connects, and a Cloud home can list its link agent's own tunnel as well
+as the edge. Once the phone had used one of those, every wake went there. A paused home answers nothing on them, so the
+wake failed without the edge's word. The phone never sent it again and gave up after its tries. Opening the app from
+Offline then only read again, and the edge never wakes a home for a read. The tests had one route, so they passed.
+
+0.4.0 sends the wake to the edge only, sends a wake that never arrived again, and lets opening the app from Offline
+wake the Cloud too.
 
 ## States the person sees
 
@@ -95,6 +110,7 @@ Several workspaces each have their own files, setting and loop. Only the active 
 | Kept chats shown before the wake; a queued message from last time goes once across a lost answer | `WorkspaceWakeTest` | simulated |
 | Open-to-wake follows the per-workspace setting | `WorkspaceWakeTest` | simulated |
 | Outbox order, dedupe, refusals, encoding, old files | `OutboxTest`, `RoomsTest` | unit |
+| A wake goes to the edge even when a dead LAN route and a dead tunnel are tried first; a wake that never arrived is sent again | `CloudPowerTest.theWakeGoesToTheEdgeWhateverRouteWorkedLast`, `aWakeIsNeverSentToALanAddressOrTheRelay`, `aWakeThatNeverArrivedIsSentAgain` (each fails on 0.3.0's routing) | simulated |
 | Against a real sleeping Cloud | not run: it needs a paid Cloud, which was not enabled | untested |
 
 ## Credit

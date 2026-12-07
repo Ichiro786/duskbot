@@ -161,7 +161,11 @@ class Workspace(
      */
     fun nudge(networkChanged: Boolean) {
         when (_state.value.link) {
-            is Link.Offline, is Link.Limited -> retryNow.trySend(Unit)
+            is Link.Offline -> {
+                if (foreground() && wakeOnOpen()) wantWake = true
+                retryNow.trySend(Unit)
+            }
+            is Link.Limited -> retryNow.trySend(Unit)
             Link.Asleep -> if (foreground() && wakeOnOpen()) wake()
             is Link.Online, Link.Syncing -> if (networkChanged) {
                 retryNow.trySend(Unit)
@@ -265,10 +269,7 @@ class Workspace(
         }
         val outcome = CloudWake.untilReady(
             open = { connector.connect(extra) },
-            wake = {
-                val transport = connector.transport(connector.candidates(extra).first())
-                try { WorkspaceClient(transport).wake() } finally { transport.close() }
-            },
+            wake = { connector.wake(extra) },
             stage = { stage -> _state.update { it.copy(link = Link.Waking(stage)) } },
         )
         return when (outcome) {

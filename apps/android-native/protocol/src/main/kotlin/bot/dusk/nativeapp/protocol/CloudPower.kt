@@ -63,7 +63,8 @@ object CloudWake {
     /**
      * Wakes a home and opens it once it truly answers: one wake request first; while the machine is still starting, the
      * next tries only read (and wake again only if the home turns out asleep, as a wake that never took leaves it), so one
-     * person's action costs the provider one start. A refusal to wake (too many wakes, a deleted home) ends it at once.
+     * person's action costs the provider one start. A wake that never reached the edge (no answer at all) is sent again on
+     * the next try. A refusal to wake (too many wakes, a deleted home) ends it at once.
      */
     suspend fun untilReady(
         open: suspend () -> Connected,
@@ -83,7 +84,7 @@ object CloudWake {
                     is Power.Limited -> return WakeOutcome.Limited(power.retryAfterMs)
                     else -> Unit
                 }
-                if (refused != null) { last = refused; needsWake = refused.power == Power.Asleep; continue }
+                if (refused != null) { last = refused; needsWake = refused.power == Power.Asleep || refused !is HttpError; continue }
                 needsWake = false
             }
             stage(WakeStage.Starting)

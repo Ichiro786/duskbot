@@ -34,6 +34,43 @@ class Connector(private val place: Place, private val token: String, private val
         }
     }
 
+    /** The route whose last refusal carried the edge's power word: the public edge, the one address that can wake the home. */
+    @Volatile var edge: Route? = null
+        private set
+
+    /**
+     * Where a wake can land, best first. Only the public edge starts a paused machine: a LAN address, the relay or the
+     * home's own tunnel reach nothing while it sleeps, so a wake is never sent there.
+     */
+    fun wakeRoutes(extra: List<Route> = emptyList()): List<Route> {
+        val https = candidates(extra).filterIsInstance<Route.Https>()
+        val origin = place.origin?.takeIf { place.transport != "companion" }?.let { o -> https.firstOrNull { it.url == o } ?: Route.Https(o) }
+        return (listOfNotNull(edge, origin) + https).distinctBy { Pairing.routeKey(it) }
+    }
+
+    /** Asks the edge to wake the home; a refusal that carries the edge's word ends it, any other failure tries the next address. */
+    suspend fun wake(extra: List<Route> = emptyList(), intent: String = "click") {
+        var last: Throwable = java.io.IOException("no address can wake this workspace")
+        for (route in wakeRoutes(extra)) {
+            val transport = transport(route)
+            try {
+                WorkspaceClient(transport).wake(intent)
+                return
+            } catch (e: CancellationException) {
+                if (e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                last = e
+            } catch (e: HttpError) {
+                if (e.power != null || e.status == 401) throw e
+                last = e
+            } catch (e: Exception) {
+                last = e
+            } finally {
+                transport.close()
+            }
+        }
+        throw last
+    }
+
     /** Throws [HttpError] 401 when the workspace no longer knows this phone, so the caller can say so instead of retrying. */
     suspend fun connect(extra: List<Route> = emptyList(), messages: Int = 40): Connected {
         var last: Throwable? = null
@@ -52,7 +89,7 @@ class Connector(private val place: Place, private val token: String, private val
             } catch (e: HttpError) {
                 transport.close()
                 if (e.status == 401) throw e
-                if (e.power != null) powered = e
+                if (e.power != null) { powered = e; if (route is Route.Https) edge = route }
                 last = e
             } catch (e: Exception) {
                 transport.close()
