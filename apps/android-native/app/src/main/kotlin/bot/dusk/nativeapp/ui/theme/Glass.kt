@@ -12,7 +12,14 @@ import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeEffectScope
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.hazeEffect
+
+/** Blurs a downscaled copy of the backdrop: the same look at a large radius, for a fraction of the work each frame. */
+@OptIn(ExperimentalHazeApi::class)
+val LowResolution: HazeEffectScope.() -> Unit = { inputScale = HazeInputScale.Auto }
 
 val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
 
@@ -32,6 +39,7 @@ fun Modifier.glass(shape: Shape, elevated: Boolean = true): Modifier {
             noiseFactor = 0f,
             fallbackTint = HazeTint(tokens.glassTint.copy(alpha = 0.94f)),
         ),
+        block = LowResolution,
     ) else clipped.background(tokens.glassTint.copy(alpha = 0.94f))
     return blurred.border(1.dp, tokens.glassBorder, shape)
 }

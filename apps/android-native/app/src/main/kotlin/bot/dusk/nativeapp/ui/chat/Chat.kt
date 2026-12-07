@@ -235,7 +235,8 @@ private fun Conversation(
     val openedAt = remember(threadId) { System.currentTimeMillis() }
     val initial = remember(threadId, messages == null) { messages?.mapTo(HashSet()) { it.id } }
     val handoff = remember(threadId) { IntArray(1) }
-    fun fresh(message: Message) = initial != null && message.id !in initial && (message.at <= 0L || message.at >= openedAt - 600_000)
+    val played = remember(threadId) { HashSet<String>() }
+    val arrived = remember(threadId, messages, initial) { arrivals(messages, initial, openedAt) }
     var held by remember { mutableStateOf<Pair<Message, Rect>?>(null) }
     var selecting by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Message?>(null) }
@@ -246,6 +247,7 @@ private fun Conversation(
     val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
     var viewing by remember { mutableStateOf<String?>(null) }
     var tasksOpen by remember { mutableStateOf(false) }
+    var modelOpen by remember { mutableStateOf(false) }
     var roomOpen by remember { mutableStateOf(false) }
     val memberBots = remember(state.bots, members) { members.mapNotNull { id -> state.bots.firstOrNull { it.id == id } } }
     var computerOpen by remember { mutableStateOf(false) }
@@ -312,10 +314,10 @@ private fun Conversation(
                 val latestReply = if (showLive) null else latestReply(entries)
                 items(entries, key = { it.key }) { entry ->
                     val message = entry.first
-                    val isNew = fresh(message)
+                    val isNew = remember(entry.key) { message.id in arrived && played.add(entry.key) }
                     val takesOver = remember(entry.key) { if (isNew && !message.isUser && entry is Entry.One) handoff[0].also { handoff[0] = 0 } else 0 }
                     Column(
-                        Modifier.listMotion(this, still).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))
+                        Modifier.listMotion(this, still).let { if (entry === entries.firstOrNull()) it.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)) else it }
                             .arrive(isNew && takesOver == 0, rise = if (message.isUser) 18.dp else 10.dp, origin = if (message.isUser) TransformOrigin(1f, 1f) else TransformOrigin(0f, 1f)),
                     ) {
                     entry.opensAt?.let { SessionLabel(it) }
@@ -389,6 +391,8 @@ private fun Conversation(
                 placeholder = bot?.let { "Message ${it.name}" } ?: "Message ${roomName ?: "the room"}",
                 onSent = { scope.launch { list.animateScrollToItem(0) } },
                 members = memberBots,
+                model = bot?.model,
+                onModel = if (bot != null) ({ modelOpen = true }) else null,
             )
         }
 
@@ -452,6 +456,7 @@ private fun Conversation(
         selecting?.let { text -> SelectTextPage(text) { selecting = null } }
         if (computerOpen && bot != null) ComputerSheet(bot, cloudHome, onDismiss = { computerOpen = false }, watchBrowser = { openBrowser(threadId) })
         if (tasksOpen && bot != null) TasksSheet(ws, bot, onDismiss = { tasksOpen = false })
+        if (modelOpen && bot != null) ModelSheet(ws, bot, threadId, onDismiss = { modelOpen = false })
         val room = if (bot == null) state.rooms.firstOrNull { it.threadId == threadId } else null
         if (roomOpen && room != null) RoomSheet(ws, room, memberBots, canEdit = ws.saved.place.admin, onDismiss = { roomOpen = false })
     }
@@ -477,6 +482,17 @@ private fun Modifier.listMotion(scope: LazyItemScope, still: Boolean): Modifier 
         placementSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
         fadeOutSpec = tween(160),
     )
+}
+
+/**
+ * Messages that arrived live while the chat is open: after the last one it opened with, and sent within the last minute.
+ * Older history that loads later, or a backlog fetched after a reconnect, is shown as it is.
+ */
+internal fun arrivals(messages: List<Message>?, initial: Set<String>?, openedAt: Long, now: Long = System.currentTimeMillis()): Set<String> {
+    if (messages == null || initial == null) return emptySet()
+    val last = messages.indexOfLast { it.id in initial }
+    val since = minOf(openedAt, now) - 60_000
+    return messages.subList(last + 1, messages.size).filter { it.id !in initial && (it.at <= 0L || it.at >= since) }.mapTo(HashSet()) { it.id }
 }
 
 /** The conversation as plain text, each message under its speaker's name; tool steps and hidden runs are left out. */

@@ -94,6 +94,7 @@ import bot.dusk.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import bot.dusk.nativeapp.ui.theme.LowResolution
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -175,7 +176,7 @@ fun MessageMenu(
                     if (haze != null) m.hazeEffect(state = haze, style = HazeStyle(
                         backgroundColor = Color.Black, tints = listOf(HazeTint(Color.Black.copy(alpha = if (dusk.dark) 0.42f else 0.18f))),
                         blurRadius = 18.dp, noiseFactor = 0f, fallbackTint = HazeTint(Color.Black.copy(alpha = 0.55f)),
-                    )) else m.background(Color.Black.copy(alpha = 0.55f))
+                    ), block = LowResolution) else m.background(Color.Black.copy(alpha = 0.55f))
                 }
                 .pointerInput(Unit) { detectTapGestures { close() } }
                 .testTag("menu.scrim"),
