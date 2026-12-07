@@ -20,6 +20,30 @@ const out = process.argv[2];
 if (!out) throw new Error("usage: phone-fixture.ts <out.json>");
 const listen = (server: Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)));
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** One bot with a long conversation of mixed lengths, for measuring frames while it scrolls. */
+function longChat(now: number) {
+  const lines = [
+    "Can you plan the week's meals around what's already in the fridge?",
+    "Sure. **Monday**: the chicken thighs with the last of the rice.\n\n- marinate tonight\n- roast at 200°C for 35 minutes\n\nTuesday can use the leftover rice for a quick fried rice.",
+    "What about something vegetarian midweek?",
+    "Wednesday: a chickpea and spinach curry. It takes 25 minutes and keeps well, so make a double batch for Thursday's lunch.",
+    "ok",
+    "And for the weekend, a slow ragù on Saturday leaves enough for Sunday lasagne. I'll add the shopping list below:\n\n1. tinned tomatoes ×3\n2. mince, 500 g\n3. lasagne sheets\n4. parmesan",
+  ];
+  const messages = Array.from({ length: 80 }, (_, i) => ({
+    id: `ledger-${i + 1}`, role: i % 2 === 0 ? "user" : "bot", text: lines[i % lines.length],
+    at: now - (80 - i) * 90_000, parentId: i === 0 ? null : `ledger-${i}`,
+  }));
+  return {
+    format: "dusk.backup", version: 1, name: "long chat", exportedAt: now, warnings: [], groups: [], routines: [],
+    bots: [{
+      key: "ledger", name: "Ledger", title: "", description: "", soul: "", section: "", color: "teal", mascotBody: "loaf",
+      chiefOfStaff: false, hidden: false, playbooks: [], activeTask: "week",
+      tasks: [{ key: "week", title: "Meals this week", createdAt: messages[0].at - 60_000, activeLeafId: messages.at(-1)!.id, messages }],
+    }],
+  };
+}
+
 const cleanups: Array<() => unknown> = [];
 const stop = async () => { for (const cleanup of cleanups.reverse()) { try { await cleanup(); } catch { /* best effort */ } } process.exit(0); };
 process.on("SIGINT", stop);
@@ -84,6 +108,9 @@ for (const [name, color, mascotBody, pinned] of [["Quill", "purple", "drip", tru
   if (made.body?.bot?.id) await owner("PATCH", `/api/bots/${made.body.bot.id}`, { color, mascotBody, pinned });
 }
 await owner("PATCH", `/api/bots/${botId}`, { color: "orange", mascotBody: "hoot", pinned: true });
+const ledger = longChat(Date.now());
+const imported = await owner("POST", "/api/teams/import?mode=add", ledger);
+if (imported.status !== 200 && imported.status !== 201) throw new Error(`no long chat: ${imported.status}`);
 writeFileSync(out, JSON.stringify({
   harness, relayBase, companion, botId, browser: Boolean(browser),
   relay: { link: relayPairing.link, code: relayPairing.code ?? null },

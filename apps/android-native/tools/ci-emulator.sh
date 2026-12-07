@@ -38,7 +38,12 @@ if [ -n "$from" ]; then
   grep -q "^OK (1 test)" "$out/upgrade.txt" || { cp "$out/upgrade.txt" "$out/instrument.txt"; exit 1; }
 fi
 link=$(python3 -c "import base64,sys; print(base64.urlsafe_b64encode(open(sys.argv[1]).read().strip().encode()).decode().rstrip('='))" "$link_file")
-adb shell am instrument -w -r -e notClass bot.dusk.nativeapp.UpgradeTest -e pairLinkB64 "$link" "$runner" | tee "$out/instrument.txt"
+adb shell am instrument -w -r -e notClass bot.dusk.nativeapp.UpgradeTest,bot.dusk.nativeapp.MotionTest -e pairLinkB64 "$link" "$runner" | tee "$out/instrument.txt"
+if grep -q "^OK (" "$out/instrument.txt"; then
+  adb shell am instrument -w -r -e class bot.dusk.nativeapp.MotionTest "$runner" | tee "$out/motion.txt"
+  sed -n 's/^INSTRUMENTATION_STATUS: frames=//p' "$out/motion.txt" | tr -d '\r' > "$out/frames.txt"
+  cat "$out/motion.txt" >> "$out/instrument.txt"
+fi
 adb exec-out run-as "$pkg" sh -c 'cd files/shots 2>/dev/null && tar cf - .' > "$out/shots.tar" || true
 mkdir -p "$out/shots" && tar xf "$out/shots.tar" -C "$out/shots" 2>/dev/null; rm -f "$out/shots.tar"
 adb logcat -d > "$out/logcat.txt" || true

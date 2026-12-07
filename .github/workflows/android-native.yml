@@ -204,6 +204,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           working-directory: apps/android-native
           script: ./tools/ci-emulator.sh "$RUNNER_TEMP/apk" "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/link.txt" "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/upgrade-link.txt"
+      - name: Frame timing
+        if: always()
+        run: |
+          frames="$RUNNER_TEMP/emulator/frames.txt"
+          [ -s "$frames" ] || exit 0
+          cat "$frames"
+          { echo "### Frame timing on the CI emulator (software GPU, not a phone)"; echo '```'; cat "$frames"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Report instrumentation failures
         if: failure()
         run: |
