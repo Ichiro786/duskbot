@@ -1,6 +1,5 @@
 package bot.dusk.nativeapp.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -89,7 +88,7 @@ fun HomeTopRow(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap)) {
             AccountButton(look, photo, fallback, openAccount)
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     showChip,
                     enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + expandHorizontally(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow), expandFrom = Alignment.Start),
                     exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) + shrinkHorizontally(spring(stiffness = Spring.StiffnessMedium), shrinkTowards = Alignment.Start),
