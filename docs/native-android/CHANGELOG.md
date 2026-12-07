@@ -54,6 +54,8 @@
 - Share a whole conversation from the chat menu.
 - Long-press the app icon for the pinned bots of the workspace in front.
 - The browser's address bar gives its address to accessibility services.
+- The browser's address and title follow a link or a search started in the page. They stayed on the page before,
+  because the workspace's tab list lags behind its address event ([BROWSER.md](BROWSER.md)).
 
 ## 0.3.0
 

@@ -58,15 +58,19 @@ Found on the CI emulator once the page showed:
   too. The workspace now reads titles back shortly after each navigation, load and newly adopted tab while someone
   watches (`server/browser/service.ts`), and a page reports a changed title (`CdpPage.onTitle`).
 
+- **The address and title stayed on the page before a link or an in-page search.** After a navigation the page
+  starts itself (a link, a form, Return in a search box), the workspace's `url` event carries the new address while its
+  `tabs` list keeps the old address and title until a tab or title changes. The phone read the bar from that list. It
+  now follows the `url` event, moves to the front tab's address only when the front tab changes, and shows a tab's
+  title only while that tab's address matches the bar, else the host. Reproduced against an isolated workspace with
+  its own Chrome.
+
 Open:
 
 - **Return from the phone sometimes does not search.** On some CI emulator runs the phone sends the text and both
   Return key events, the workspace accepts all three, and Google's page stays unsearched. Other runs search. The same
   keys through the workspace search every time, also with the page as short as the keyboard leaves it, with a resize
   between the text and Return, and in a new tab. The cause is not found.
-- **A tab can keep a blank or stale title.** A tab opened with the start page reached Google's address while Chrome
-  kept reporting no title for it, and once a reused tab kept "google.com". The phone then shows the host. The cause is
-  not found.
 
 ## Verification
 

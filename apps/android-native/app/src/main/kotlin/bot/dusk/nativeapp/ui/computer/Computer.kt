@@ -315,7 +315,7 @@ private fun hostOf(url: String): String? =
 @Composable
 private fun TopBar(name: String, view: LiveView, session: BrowserSession, onBack: () -> Unit, fullscreen: () -> Unit, landscape: Boolean, rotate: () -> Unit) {
     val tab = view.activeTab
-    val url = tab?.url?.takeIf { it.isNotBlank() } ?: view.url
+    val url = view.address
     val host = hostOf(url)
     var editing by remember { mutableStateOf(false) }
     val menus = LocalMenus.current
@@ -344,7 +344,7 @@ private fun TopBar(name: String, view: LiveView, session: BrowserSession, onBack
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        tab?.title?.takeIf { it.isNotBlank() } ?: host ?: "New tab",
+                        tab?.takeIf { it.url == url }?.title?.takeIf { it.isNotBlank() } ?: host ?: "New tab",
                         style = MaterialTheme.typography.titleSmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("browser.title"),
                     )

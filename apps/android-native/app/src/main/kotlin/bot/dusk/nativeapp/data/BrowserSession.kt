@@ -58,6 +58,17 @@ data class LiveView(
 ) {
     val activeTab: BrowserTab? get() = tabs.firstOrNull { it.active } ?: tabs.firstOrNull()
 
+    /**
+     * Where the tab in front is. The workspace's `url` event follows every navigation of that tab, a link or a form in
+     * the page included; its tab list is sent again only when tabs or titles change, so its address can be a page behind.
+     */
+    val address: String get() = url.ifBlank { activeTab?.url.orEmpty() }
+
+    fun withTabs(next: List<BrowserTab>): LiveView {
+        val front = next.firstOrNull { it.active } ?: next.firstOrNull()
+        return if (front?.id == activeTab?.id) copy(tabs = next) else copy(tabs = next, url = front?.url.orEmpty())
+    }
+
     /** Only a live view that shows the page and that this phone drives is in the person's hands. */
     val usable: Boolean get() = status == LiveStatus.Live && frame != null && controller == Controller.You
 
@@ -209,7 +220,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                             scope.launch { runCatching { client.browserAction(botId, id, ack(event.seq)) } }
                         }
                         is LiveEvent.Tabs -> {
-                            _view.update { it.copy(tabs = event.tabs) }
+                            _view.update { it.withTabs(event.tabs) }
                             if (event.tabs.any { !blankPage(it.url) }) opened = true
                             openStartPage()
                         }
