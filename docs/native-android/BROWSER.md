@@ -50,23 +50,30 @@ Found on the CI emulator once the page showed:
   (`typedEdit`), so a repeated delivery sends nothing.
 - **Inputs could be queued out of order.** Each input was queued from its own coroutine. They are now queued at once,
   in the order they happen.
+- **Return was off screen.** The key row scrolled sideways with Return last; on a 412 dp phone the eight keys need
+  about 440 dp, so Return sat beyond the edge until the row was scrolled. Backspace and Return now stay beside Close
+  and only the other keys scroll.
 - **Titles a script sets later were not shown.** Chrome's `targetInfoChanged` follows the address, not the title, so a
   page that changed its title after a same-document navigation kept its old title in every live view, the desktop's
-  too. The workspace now reads titles back shortly after each navigation and load while someone watches
-  (`server/browser/service.ts`), and a page reports a changed title (`CdpPage.onTitle`).
+  too. The workspace now reads titles back shortly after each navigation, load and newly adopted tab while someone
+  watches (`server/browser/service.ts`), and a page reports a changed title (`CdpPage.onTitle`).
 
-Open: on the CI emulator, Return from the phone's key row has not opened Google's results. The text arrives once and
-the phone shows no refusal, yet the address stays on Google's home page. The same keys sent through the workspace
-(`InteropTest.typingReachesThePage`) do open the results, with their new title. The cause is not found yet.
+Open:
+
+- **Return from the phone sometimes does not search.** On some CI emulator runs the phone sends the text and both
+  Return key events, the workspace accepts all three, and Google's page stays unsearched. Other runs search. The same
+  keys through the workspace search every time, also with the page as short as the keyboard leaves it, with a resize
+  between the text and Return, and in a new tab. The cause is not found.
+- **A tab can keep a blank or stale title.** A tab opened with the start page reached Google's address while Chrome
+  kept reporting no title for it, and once a reused tab kept "google.com". The phone then shows the host. The cause is
+  not found.
 
 ## Verification
 
 | What | How | Category |
 |---|---|---|
-| Control parsing, blank-page detection, typed addresses, viewport maths | `BrowserTest` | unit |
+| Control parsing, blank-page detection, typed addresses, viewport maths, request summaries without typed text | `BrowserTest` | unit |
 | Live stream against a real Chrome: frames arrive, resize to the phone's shape, release | `InteropTest.liveBrowser` (the fixture runs the bots' browser on Chrome for Testing) | end-to-end (CI and locally) |
-| Typed text and Return open Google's results, whose title reaches the stream; a click follows example.com's link | `InteropTest.typingReachesThePage`, `aClickFollowsALink` against the fixture's Chrome | end-to-end (CI) |
-| Start page and typing on the phone (the text arrives once); the address bar opens example.com | `JourneyTest.browser` on the CI emulator | end-to-end (CI emulator) |
-| Return from the phone's key row | `JourneyTest.browser`: fails, see above | failing |
-| Tapping a link, swipe scroll, pinch zoom, menu Back, hand back and take control, full screen, landscape, background and resume | `JourneyTest.browser`, screenshots 28–34: not reached while Return fails | not yet run |
+| Typed text and Return open Google's results, whose title reaches the stream, also with the keyboard's shape, a resize before Return and a new tab; a click follows example.com's link | `InteropTest` against the fixture's Chrome | end-to-end (CI) |
+| Start page, typing (the text arrives once), Return, the address bar, tapping example.com's link, swipe scroll on a long page, pinch zoom, menu Back, hand back and take control, full screen, landscape, background and resume | `JourneyTest.browser` on the CI emulator, screenshots 21 and 27–34 | end-to-end (CI emulator); Return failed on some runs, see above |
 | Bots with their own VM desktop | That viewer streams over a channel that is not ported. Those bots get a sheet that says so and offers their browser | not implemented |
