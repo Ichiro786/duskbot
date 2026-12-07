@@ -109,6 +109,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -333,6 +335,7 @@ private fun TopBar(name: String, view: LiveView, session: BrowserSession, onBack
             }) else Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                     .clickable(role = Role.Button, onClickLabel = "Edit the address") { editing = true }
+                    .semantics { stateDescription = url.ifBlank { "No address" } }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
                     .testTag("browser.addressbar"),
                 verticalAlignment = Alignment.CenterVertically,

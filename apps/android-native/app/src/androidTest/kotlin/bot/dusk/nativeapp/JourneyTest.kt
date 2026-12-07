@@ -212,7 +212,8 @@ class JourneyTest {
                 text("browser.status").let { it.startsWith("You're in control ·") && !it.endsWith("example.com") }
             }
         } catch (e: Throwable) {
-            throw AssertionError("a tap at $link followed the link; browser.status reads \"${text("browser.status")}\"; the view said ${notices.ifEmpty { setOf("nothing") }}", e)
+            val address = tag("browser.addressbar").fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+            throw AssertionError("a tap at $link followed the link; browser.status reads \"${text("browser.status")}\", the title \"${text("browser.title")}\", the address \"$address\"; the view said ${notices.ifEmpty { setOf("nothing") }}", e)
         }
         val linked = text("browser.status").substringAfter("· ")
 
