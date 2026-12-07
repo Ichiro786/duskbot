@@ -113,4 +113,53 @@ class MotionTest {
             scenario.close()
         }
     }
+
+    /**
+     * Each style in dark and light, and mixed combinations, on home and in the long chat with messages scrolled under
+     * the header and the composer, saved as `m-` screenshots.
+     */
+    @Test
+    fun appearanceMatrix() {
+        val settings = Settings(instrumentation.targetContext)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        var ledger: String? = null
+        val deadline = System.currentTimeMillis() + 90_000
+        while (ledger == null && System.currentTimeMillis() < deadline) {
+            scenario.onActivity { activity ->
+                ledger = ViewModelProvider(activity)[AppModel::class.java].workspace.value?.state?.value?.bots?.firstOrNull { it.name == "Ledger" }?.id
+            }
+            if (ledger == null) Thread.sleep(500)
+        }
+        assumeTrue("the workspace with the long chat is paired", ledger != null)
+        val matched = Preset.entries.flatMap { p -> listOf(Triple(p, p, p) to (if (p == Preset.Amoled) ThemeMode.Black else ThemeMode.Dark), Triple(p, p, p) to ThemeMode.Light) }
+        val mixed = listOf(
+            Triple(Preset.Tonal, Preset.Amoled, Preset.Ink) to ThemeMode.Dark,
+            Triple(Preset.Ink, Preset.Tonal, Preset.Amoled) to ThemeMode.Dark,
+            Triple(Preset.Amoled, Preset.Ink, Preset.Tonal) to ThemeMode.Black,
+        )
+        try {
+            for ((combo, mode) in matched + mixed) {
+                val (theme, home, chat) = combo
+                runBlocking { settings.setTheme(AppTheme.of(theme)); settings.setHome(home); settings.setChat(chat); settings.setMode(mode) }
+                val name = "m-${theme.name.lowercase()}-${home.name.lowercase()}-${chat.name.lowercase()}-${mode.name.lowercase()}"
+                device.pressBack(); device.pressBack()
+                shell("am start -W -n $pkg/bot.dusk.nativeapp.MainActivity")
+                device.wait(Until.hasObject(By.textContains("Ledger")), 30_000)
+                Thread.sleep(1_200)
+                device.swipe(device.displayWidth / 2, device.displayHeight * 6 / 10, device.displayWidth / 2, device.displayHeight * 5 / 10, 20)
+                Thread.sleep(900)
+                saveShot("$name-home")
+                shell("am start -W -a android.intent.action.VIEW -d 'duskbot://open?bot=${Uri.encode(ledger)}' $pkg")
+                device.wait(Until.hasObject(By.textStartsWith("Message")), 15_000)
+                Thread.sleep(1_200)
+                device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 10, device.displayWidth / 2, device.displayHeight * 6 / 10, 20)
+                Thread.sleep(900)
+                saveShot("$name-chat")
+                device.pressBack()
+            }
+        } finally {
+            runBlocking { settings.setTheme(AppTheme.Amoled); settings.setHome(Preset.Amoled); settings.setChat(Preset.Amoled); settings.setMode(ThemeMode.Black) }
+            scenario.close()
+        }
+    }
 }
