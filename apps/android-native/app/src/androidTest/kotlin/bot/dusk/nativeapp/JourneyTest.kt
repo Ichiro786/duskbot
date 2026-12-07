@@ -272,7 +272,7 @@ class JourneyTest {
         Thread.sleep(1_500)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         inControl()
-        waitText("browser.status", "the page came back after the app returned") { it.endsWith("example.com") }
+        waitText("browser.status", "the page came back after the app returned") { it.endsWith(linked) }
         val before = page()
         Thread.sleep(300)
         assertTrue("frames arrive after returning", linkAt(before) != null)
