@@ -369,11 +369,11 @@ class JourneyTest {
         await("home.bot.menu")
         tag("home.bot.reorder").performClick()
         await("reorder.${loose[0]}")
-        val rowPx = 64f * rule.activity.resources.displayMetrics.density
+        val chatRowPx = 64f * rule.activity.resources.displayMetrics.density
         rule.onNodeWithTag("reorder.${loose[0]}").performScrollTo().performTouchInput {
             down(center)
             advanceEventTime(viewConfiguration.longPressTimeoutMillis + 200)
-            repeat(30) { moveBy(Offset(0f, rowPx * 1.2f / 30f)) }
+            repeat(30) { moveBy(Offset(0f, chatRowPx * 1.2f / 30f)) }
             up()
         }
         rule.waitUntil(15_000) { layout().order.let { it.indexOf(loose[0].let { n -> ws.state.value.bots.first { b -> b.name == n }.id }) > it.indexOf(ws.state.value.bots.first { b -> b.name == loose[1] }.id) } }

@@ -1,5 +1,60 @@
 # dusk native for Android: changes
 
+## 0.4.0
+
+### Installing over 0.3.0
+
+- Same application ID and signing key, and a higher version code (the CI run number), so it installs in place.
+  Pairings, appearance and drafts carry over. CI installs a released build first and upgrades it (`UpgradeTest`).
+- The vault gains two optional fields (the account and a pending browser sign-in); an older vault reads as before.
+  A vault that exists but cannot be opened is never overwritten any more: the app says it couldn't save instead.
+
+### Sleeping Clouds wake (InstaBox)
+
+- Root cause found and fixed ([WAKE.md](WAKE.md), "Why 0.3.0 did not wake a Cloud in daily use"). The wake went to the
+  first route the phone tried: often a LAN address, the relay or the home's own tunnel, none of which can start a
+  paused machine. A wake that never arrived was not sent again, and opening the app while offline only read.
+- Now:
+  - the wake goes to the public edge, then the workspace's origin, then the other HTTPS routes, never a LAN address
+    or the relay;
+  - a wake that did not arrive is sent again;
+  - opening the app, coming back to it, switching workspace or sending a message all wake a sleeping Cloud.
+- When this phone is signed in to the dusk account that owns the Cloud, it also asks the account service to wake it.
+  That reaches a machine the provider paused, which a visit to its address does not wake.
+- Not verified against a real suspended InstaBox: that needs a paid machine and your account. Simulated end to end
+  with a fake edge and a fake account service (`CloudPowerTest`, `WorkspaceWakeTest`, `AccountTest`).
+
+### Account
+
+- Sign in to your dusk account from Settings: Google in the browser (PKCE, with a state sealed on the phone), an
+  8-digit email code, or a code from dusk bot on your computer.
+- Your photo replaces the generic icon on the home screen, in all three styles.
+- The session is kept in the vault and checked at launch. Only the service saying it ended signs you out.
+- Sign out keeps your paired workspaces and their chats.
+
+### Home
+
+- One shared header row for all three styles. The account button, workspace chip and New bot keep 10 dp between
+  them. The chip slides in only when there is something to choose or say. New bot drops its word before it would
+  touch the chip.
+- Workspaces can carry a name on this phone only (Settings, Workspaces, the pencil). The workspace itself is not
+  renamed.
+- Reordering:
+  - Hold a pinned bot or room, or a chat, then choose Reorder. Each row lifts with a long press anywhere on it or at
+    once by its handle; the others spring aside, and haptics mark each step.
+  - Talkback users get Move up and Move down.
+  - The order is kept per workspace on this phone. Bot order is also saved to the workspace, as before.
+- Rooms can be pinned and unpinned from their own hold menu or the selection bar. A pinned room shows with the
+  pinned bots and nowhere else.
+- Hold a room for its menu: pin, mark read, reorder, select.
+
+### More
+
+- The launcher icon is the official dusk bot icon, eyes included, with the themed (monochrome) layer.
+- Share a whole conversation from the chat menu.
+- Long-press the app icon for the pinned bots of the workspace in front.
+- The browser's address bar gives its address to accessibility services.
+
 ## 0.3.0
 
 ### Installing over 0.2.0
