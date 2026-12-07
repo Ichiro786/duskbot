@@ -26,6 +26,8 @@ interface PlaceStore {
     suspend fun outbox(): Outbox
     suspend fun saveOutbox(outbox: Outbox)
     suspend fun clear()
+    suspend fun connectionLog(): String? = null
+    suspend fun saveConnectionLog(text: String) {}
 }
 
 /**
@@ -45,6 +47,10 @@ class SealedPlaceStore(context: Context, placeId: String) : PlaceStore {
     override suspend fun outbox(): Outbox = Outbox.decode(read("outbox.bin"))
 
     override suspend fun saveOutbox(outbox: Outbox) = if (outbox.isEmpty) remove("outbox.bin") else write("outbox.bin", outbox.encode())
+
+    override suspend fun connectionLog(): String? = read("log.bin")
+
+    override suspend fun saveConnectionLog(text: String) = write("log.bin", text)
 
     override suspend fun clear() = lock.withLock { withContext(Dispatchers.IO) { dir.deleteRecursively(); Unit } }
 

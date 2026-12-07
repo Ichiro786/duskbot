@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.data
 
+import bot.dusk.nativeapp.protocol.InstaBoxClient
+import bot.dusk.nativeapp.protocol.InstaBoxLink
 import bot.dusk.nativeapp.protocol.Outbox
 import bot.dusk.nativeapp.protocol.Outgoing
 import bot.dusk.nativeapp.protocol.Place
@@ -137,21 +139,98 @@ private class FakeCloud {
     }
 }
 
+/**
+ * InstaBox's API for one machine that runs [cloud]: suspended until a resume or start, which brings the workspace back
+ * after [bootMs]; [refuse] answers every call with that error code instead.
+ */
+private class FakeInstaBox(private val cloud: FakeCloud, private val bootMs: Long = 800) {
+    val calls = Collections.synchronizedList(mutableListOf<String>())
+    val keys = Collections.synchronizedSet(mutableSetOf<String>())
+    val idempotency = Collections.synchronizedList(mutableListOf<String>())
+    @Volatile var refuse: Pair<Int, String>? = null
+    @Volatile private var word = "suspended"
+    @Volatile private var readyAt = Long.MAX_VALUE
+    private val pool = Executors.newCachedThreadPool()
+    private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    val origin get() = "http://127.0.0.1:${server.localPort}"
+
+    init {
+        pool.execute {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                pool.execute { socket.use { runCatching { serve(it) } } }
+            }
+        }
+    }
+
+    private fun serve(socket: Socket) {
+        val input = socket.getInputStream()
+        val head = generateSequence {
+            val out = ByteArrayOutputStream()
+            while (true) { val b = input.read(); if (b < 0 || b == '\n'.code) break; out.write(b) }
+            out.toString(Charsets.UTF_8.name()).removeSuffix("\r").takeIf { it.isNotEmpty() }
+        }.toList()
+        val (method, path) = head.first().split(" ").let { it[0] to it[1] }
+        val headers = head.drop(1).associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
+        headers["content-length"]?.toIntOrNull()?.let { input.readNBytes(it) }
+        calls += "$method $path"
+        headers["authorization"]?.let { keys += it }
+        headers["idempotency-key"]?.let { idempotency += it }
+        if (word == "resuming" && System.currentTimeMillis() >= readyAt) {
+            word = "running"
+            cloud.providerPaused.set(false)
+            cloud.awake.set(true)
+        }
+        val failed = refuse
+        val (status, body) = when {
+            failed != null -> failed.first to "{\"error\":{\"code\":\"${failed.second}\",\"message\":\"no\",\"retryable\":false}}"
+            method == "POST" && (path.endsWith("/resume") || path.endsWith("/start")) -> {
+                if (word == "suspended") { word = "resuming"; readyAt = System.currentTimeMillis() + bootMs }
+                202 to "{\"operation\":{\"id\":\"op_1\"}}"
+            }
+            method == "GET" && path == "/v1/machines/$MACHINE" -> 200 to "{\"id\":\"$MACHINE\",\"name\":\"dusk\",\"state\":\"$word\",\"runtime\":{\"ready\":${word == "running"}}}"
+            else -> 404 to "{\"error\":{\"code\":\"not_found\"}}"
+        }
+        val bytes = body.toByteArray()
+        socket.getOutputStream().apply {
+            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            write(bytes)
+            flush()
+        }
+    }
+
+    fun close() {
+        server.close()
+        pool.shutdownNow()
+    }
+
+    companion object {
+        const val MACHINE = "m_abcdef123456"
+        const val KEY = "ibk_test0123456789abcdef"
+    }
+}
+
 private class MemoryStore(var kept: Snapshot? = null, var waiting: List<Outgoing> = emptyList()) : PlaceStore {
     override suspend fun snapshot() = kept
     override suspend fun saveSnapshot(snapshot: Snapshot) { kept = snapshot }
     override suspend fun outbox() = Outbox(waiting)
     override suspend fun saveOutbox(outbox: Outbox) { waiting = outbox.items }
     override suspend fun clear() { kept = null; waiting = emptyList() }
+    var log: String? = null
+    override suspend fun connectionLog() = log
+    override suspend fun saveConnectionLog(text: String) { log = text }
 }
 
 class WorkspaceWakeTest {
     private val cloud = FakeCloud()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private val instabox = FakeInstaBox(cloud)
+
     @After fun close() {
         scope.cancel()
         cloud.close()
+        instabox.close()
     }
 
     private fun place() = SavedPlace(
@@ -160,7 +239,9 @@ class WorkspaceWakeTest {
     )
 
     private fun workspace(store: PlaceStore, foreground: Boolean, wakeOnOpen: AtomicBoolean = AtomicBoolean(true), account: CloudAccount? = null, saved: SavedPlace = place()) =
-        Workspace(scope, saved, store, wakeOnOpen = { wakeOnOpen.get() }, foreground = { foreground }, account = account) {}
+        Workspace(scope, saved, store, wakeOnOpen = { wakeOnOpen.get() }, foreground = { foreground }, account = account, instabox = InstaBoxClient(instabox.origin)) {}
+
+    private fun linked() = place().copy(instabox = InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "dusk"))
 
     /** The account service's wake: it resumes the machine the provider paused, as the control plane does. */
     private class FakeAccount(private val cloud: FakeCloud, private val asleep: Boolean = false) : CloudAccount {
@@ -258,6 +339,56 @@ class WorkspaceWakeTest {
         val ws = workspace(MemoryStore(), foreground = false, account = FakeAccount(cloud, asleep = true), saved = saved)
         ws.start()
         ws.until("asleep") { it.link == Link.Asleep }
+        ws.stop()
+    }
+
+    @Test fun aMachineInstaBoxSuspendedIsResumedWithTheOwnersKeyAndConnects() = runBlocking<Unit> {
+        cloud.providerPaused.set(true)
+        val ws = workspace(MemoryStore(), foreground = true, saved = linked())
+        watchOnline(ws)
+        ws.start()
+        ws.until("waking") { it.link is Link.Waking }
+        ws.until("online") { it.link is Link.Online }
+        assertEquals("one resume", 1, instabox.calls.count { it.startsWith("POST") })
+        assertTrue(instabox.calls.first { it.startsWith("POST") }.endsWith("/v1/machines/${FakeInstaBox.MACHINE}/resume"))
+        assertEquals(setOf("Bearer ${FakeInstaBox.KEY}"), instabox.keys.toSet())
+        assertEquals("the edge never woke it", 0, cloud.wakes.get())
+        val log = ws.log.report("t")
+        assertTrue(log, log.contains("resume"))
+        assertFalse("the log never holds the key", log.contains(FakeInstaBox.KEY) || log.contains("127.0.0.1"))
+        ws.stop()
+    }
+
+    @Test fun aSuspendedMachineWaitsInTheBackgroundUntilAMessageNeedsIt() = runBlocking<Unit> {
+        cloud.providerPaused.set(true)
+        val store = MemoryStore()
+        val ws = workspace(store, foreground = false, saved = linked())
+        ws.start()
+        ws.until("asleep") { it.link == Link.Asleep }
+        delay(1_000)
+        assertEquals("nothing starts it unasked", 0, instabox.calls.count { it.startsWith("POST") })
+        ws.send("b", null, "t", "hello", sendId = "s9")
+        ws.until("online") { it.link is Link.Online }
+        withTimeout(15_000) { while ("s9" !in cloud.taken || store.waiting.isNotEmpty()) delay(100) }
+        assertEquals(1, instabox.calls.count { it.startsWith("POST") })
+        assertEquals(listOf("s9"), cloud.posts.toList())
+        ws.stop()
+    }
+
+    @Test fun anExpiredKeyIsSaidOnceAndInstaBoxIsNotAskedAgainUntilItIsReplaced() = runBlocking<Unit> {
+        cloud.providerPaused.set(true)
+        instabox.refuse = 401 to "expired_key"
+        val ws = workspace(MemoryStore(), foreground = true, saved = linked())
+        ws.start()
+        ws.until("offline") { it.link is Link.Offline }
+        val asked = instabox.calls.size
+        ws.retry()
+        ws.wake()
+        delay(1_500)
+        assertEquals("a key only its owner can fix is not tried again", asked, instabox.calls.size)
+        instabox.refuse = null
+        ws.relink(InstaBoxLink(FakeInstaBox.KEY, FakeInstaBox.MACHINE, "dusk"))
+        ws.until("online") { it.link is Link.Online }
         ws.stop()
     }
 }

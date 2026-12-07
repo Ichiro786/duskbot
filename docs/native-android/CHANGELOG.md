@@ -1,5 +1,50 @@
 # dusk native for Android: changes
 
+## 0.4.1
+
+A reliability hotfix: a workspace on your own free InstaBox machine now wakes by itself. The UI and everything else are
+as in 0.4.0.
+
+### Installing over 0.4.0
+
+- Same application ID and signing key, and a higher version code, so it installs in place. Pairings, chats, drafts and
+  queued messages are kept. The vault gains one optional field per workspace (the InstaBox link); an older vault reads
+  as before.
+
+### Your own InstaBox machine wakes
+
+- Root cause ([WAKE.md](WAKE.md), "Why 0.4.0 still did not wake a workspace on a free InstaBox machine"):
+  - InstaBox suspends an idle machine, and then nothing on it answers.
+  - Only InstaBox's API starts it again, with a key from the owner's InstaBox workspace, and nothing in dusk held one.
+  - 0.4.0's wake reached only Clouds dusk manages, so this workspace showed Offline and backed off for good.
+- **One-time setup**, as Codync does it (Settings → Workspaces → InstaBox wake):
+  - create a key on InstaBox with `machines:read` and `machines:write`, paste it, and confirm the machine (picked by
+    the workspace's address, or the only one);
+  - the key is sealed in the vault and shown only as `ibk_…` plus its last four characters;
+  - Replace and Remove are on the same screen.
+- **Waking:**
+  - Opening the app, coming back to it, sending a message or tapping Wake now resumes a suspended machine (or starts a
+    stopped one) through InstaBox's API.
+  - The phone waits until InstaBox reports it ready and dusk bot answers, then connects. The existing banner shows
+    Waking workspace… and Starting services….
+  - One idempotency key per wake, so concurrent triggers and retries make one start.
+  - A key problem (expired, rejected, missing scope, free hours used up) is said once, and InstaBox is not asked
+    again until the key is replaced.
+  - Nothing polls and nothing keeps the machine awake.
+- **Connection log** (Settings → Workspaces → Connection log): the steps, InstaBox states, answers and timings for the
+  workspace in use, with keys, tokens and addresses removed. Copy or share it.
+- **Not verified against a real suspended InstaBox machine.** This session's network refuses `api.instabox.sh`.
+  Tested against a fake InstaBox API and a fake workspace (`InstaBoxTest`, `WorkspaceWakeTest`) and on the CI
+  emulator (setup screen and log, shots 47 and 48). Steps to check it on your machine are in
+  [WAKE.md](WAKE.md#checking-it-on-a-real-free-instabox-machine).
+
+### Outside the app (main CI)
+
+- Server tests on Windows: a recorded video's last byte is now sent after its file is closed
+  (`server/page-files.ts`), and the host lazy-claim end-to-end test scales its waits for slower hosts.
+- Renderer smoke tests: the computer panel test waits for the waking screen that opening the panel now shows, and the
+  presets import test waits for the dialog's file input.
+
 ## 0.4.0
 
 ### Installing over 0.3.0

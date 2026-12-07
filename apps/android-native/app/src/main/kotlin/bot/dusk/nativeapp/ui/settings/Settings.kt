@@ -58,6 +58,7 @@ import androidx.compose.material3.Switch
 import bot.dusk.nativeapp.ui.common.DialogAction
 import bot.dusk.nativeapp.ui.common.GlassDialog
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -154,7 +155,7 @@ private fun notificationsGranted(context: android.content.Context) =
     Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
+fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit, openInstaBox: (String) -> Unit, openLog: () -> Unit) {
     val places by model.places.collectAsStateWithLifecycle()
     val workspace by model.workspace.collectAsStateWithLifecycle()
     var forgetting by remember { mutableStateOf<String?>(null) }
@@ -172,6 +173,19 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
                     onClick = { model.setWakeOnOpen(!wakeOnOpen) },
                     trailing = { Switch(wakeOnOpen, model::setWakeOnOpen, Modifier.testTag("places.wakeOnOpen")) },
                 )
+            }
+            workspace?.let { ws ->
+                item(key = "instabox") {
+                    val link = list.firstOrNull { it.place.id == ws.saved.place.id }?.instabox
+                    SettingRow(
+                        "InstaBox wake",
+                        if (link != null) "Starts ${link.machineName.ifBlank { "its machine" }} when it is asleep" else "Runs on a free InstaBox machine? Let this phone start it",
+                        Icons.Rounded.PowerSettingsNew,
+                        onClick = { openInstaBox(ws.saved.place.id) },
+                        trailing = { if (link != null) Icon(Icons.Rounded.Check, "Linked", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp)) },
+                    )
+                }
+                item(key = "log") { SettingRow("Connection log", "What this phone did to reach ${ws.saved.shown}", Icons.Rounded.Info, onClick = openLog) }
             }
             items(list, key = { it.place.id }) { saved ->
                 val place = saved.place

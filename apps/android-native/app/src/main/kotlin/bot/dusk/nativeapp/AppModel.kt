@@ -16,6 +16,8 @@ import bot.dusk.nativeapp.data.Accounts
 import bot.dusk.nativeapp.data.Appearance
 import bot.dusk.nativeapp.data.SavedPlace
 import bot.dusk.nativeapp.data.SealedPlaceStore
+import bot.dusk.nativeapp.protocol.InstaBoxClient
+import bot.dusk.nativeapp.protocol.InstaBoxLink
 import bot.dusk.nativeapp.data.Settings
 import bot.dusk.nativeapp.data.Vault
 import bot.dusk.nativeapp.data.VaultContents
@@ -67,6 +69,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val accounts = Accounts(viewModelScope, vault, AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME)))
     val account: StateFlow<AccountState> = accounts.state
+
+    val instabox = InstaBoxClient()
 
     private val _workspace = MutableStateFlow<Workspace?>(null)
     val workspace: StateFlow<Workspace?> = _workspace
@@ -150,6 +154,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             wakeOnOpen = { _wakeOnOpen.value },
             foreground = { inFront },
             account = accounts.cloudAccount { _workspace.value?.saved?.place?.takeIf { it.id == id } ?: saved.place },
+            instabox = instabox,
         ) { updated ->
             save { v -> v.copy(places = v.places.map { if (it.place.id == updated.place.id) updated else it }) }
         }
@@ -193,6 +198,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             _workspace.value?.takeIf { it.saved.place.id == placeId }?.renamed(clean)
             save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(name = clean) else it }) }
         }
+    }
+
+    /** Links an InstaBox machine to a workspace on this phone, or unlinks it with null; the key stays in the sealed vault. */
+    fun linkInstaBox(placeId: String, link: InstaBoxLink?) {
+        _workspace.value?.takeIf { it.saved.place.id == placeId }?.relink(link)
+        viewModelScope.launch { save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(instabox = link) else it }) } }
     }
 
     fun switchTo(placeId: String) {

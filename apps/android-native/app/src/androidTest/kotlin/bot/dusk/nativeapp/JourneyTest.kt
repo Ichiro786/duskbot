@@ -500,6 +500,22 @@ class JourneyTest {
         rule.onNode(hasText("Cancel")).performClick()
         rule.waitUntil(10_000) { !has("places.forget") }
         assertTrue("cancelling keeps the workspace", has("places.wakeOnOpen"))
+        rule.onNode(hasText("InstaBox wake")).performClick()
+        await("instabox")
+        await("instabox.keysPage")
+        tag("instabox.key").performTextInput("not-a-key")
+        tag("instabox.continue").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("That isn't an InstaBox API key. It starts with ibk_.")).fetchSemanticsNodes().isNotEmpty() }
+        Espresso.closeSoftKeyboard()
+        saveShot("47-instabox-setup")
+        back()
+        await("places")
+        rule.onNode(hasText("Connection log")).performClick()
+        await("connectionLog")
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Connected over", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        saveShot("48-connection-log")
+        back()
+        await("places")
         back()
         await("settings")
         rule.onNode(hasText("Appearance")).performClick()

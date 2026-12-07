@@ -47,6 +47,8 @@ import bot.dusk.nativeapp.ui.search.SearchScreen
 import bot.dusk.nativeapp.ui.settings.AboutScreen
 import bot.dusk.nativeapp.ui.settings.AccountScreen
 import bot.dusk.nativeapp.ui.settings.AppearanceScreen
+import bot.dusk.nativeapp.ui.settings.ConnectionLogScreen
+import bot.dusk.nativeapp.ui.settings.InstaBoxScreen
 import bot.dusk.nativeapp.ui.settings.PhonesScreen
 import bot.dusk.nativeapp.ui.settings.PlacesScreen
 import bot.dusk.nativeapp.ui.settings.RoutinesScreen
@@ -72,6 +74,8 @@ object Routes {
     const val PHONES = "settings/phones"
     const val ABOUT = "settings/about"
     const val ACCOUNT = "settings/account"
+    const val INSTABOX = "settings/instabox/{placeId}"
+    const val CONNECTION_LOG = "settings/connection-log"
     const val BROWSER = "browser/{botId}?thread={thread}"
     const val AGENT = "agent/{botId}/{page}"
 
@@ -81,6 +85,7 @@ object Routes {
     fun profile(botId: String) = "profile/$botId"
     fun browser(botId: String, thread: String?) = "browser/$botId" + (thread?.let { "?thread=$it" } ?: "")
     fun agent(botId: String, page: String) = "agent/$botId/$page"
+    fun instabox(placeId: String) = "settings/instabox/$placeId"
     fun routines(botId: String? = null) = "settings/routines" + (botId?.let { "?bot=$it" } ?: "")
 }
 
@@ -208,7 +213,14 @@ private fun Graph(nav: NavHostController, model: AppModel, appearance: Appearanc
             )
         }
         composable(Routes.APPEARANCE) { AppearanceScreen(model, onBack = { nav.popBackStack() }) }
-        composable(Routes.PLACES) { PlacesScreen(model, onBack = { nav.popBackStack() }, addPlace = { nav.navigate(Routes.PAIR) }) }
+        composable(Routes.PLACES) {
+            PlacesScreen(model, onBack = { nav.popBackStack() }, addPlace = { nav.navigate(Routes.PAIR) }, openInstaBox = { nav.navigate(Routes.instabox(it)) }, openLog = { nav.navigate(Routes.CONNECTION_LOG) })
+        }
+        composable(Routes.INSTABOX) { entry ->
+            val placeId = entry.arguments?.getString("placeId") ?: return@composable
+            InstaBoxScreen(model, placeId, onBack = { nav.popBackStack() }, openLog = { nav.navigate(Routes.CONNECTION_LOG) })
+        }
+        composable(Routes.CONNECTION_LOG) { ConnectionLogScreen(model, onBack = { nav.popBackStack() }) }
         composable(Routes.ROUTINES, arguments = listOf(navArgument("bot") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry -> RoutinesScreen(model, botId = entry.arguments?.getString("bot"), onBack = { nav.popBackStack() }) }
         composable(Routes.PHONES) { PhonesScreen(model, onBack = { nav.popBackStack() }) }
         composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }

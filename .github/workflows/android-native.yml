@@ -142,7 +142,7 @@ jobs:
       contents: write
       actions: read
     env:
-      UPGRADE_FROM_RUN: "47761079612"
+      UPGRADE_FROM_RUN: "47787296420"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,11 +151,11 @@ jobs:
         with:
           name: duskbot-native-debug-apk
           path: ${{ runner.temp }}/apk
-      - name: The 0.3.0 build people have installed, to upgrade from
+      - name: The 0.4.0 build people have installed, to upgrade from
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$UPGRADE_FROM_RUN" -R "$GITHUB_REPOSITORY" -n duskbot-native-debug-apk -D "$RUNNER_TEMP/baseline" || echo "::warning::the 0.3.0 build from run $UPGRADE_FROM_RUN is gone; the upgrade test does not run"
+        run: gh run download "$UPGRADE_FROM_RUN" -R "$GITHUB_REPOSITORY" -n duskbot-native-debug-apk -D "$RUNNER_TEMP/baseline" || echo "::warning::the 0.4.0 build from run $UPGRADE_FROM_RUN is gone; the upgrade test does not run"
       - uses: pnpm/action-setup@ff378ebe6b225b0680b81c1ad4498ae0d1d3a5e3 # v6.0.10
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:

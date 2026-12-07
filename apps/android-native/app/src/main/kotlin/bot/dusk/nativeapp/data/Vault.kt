@@ -5,6 +5,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import bot.dusk.nativeapp.protocol.AccountGrant
 import bot.dusk.nativeapp.protocol.Codec
+import bot.dusk.nativeapp.protocol.InstaBoxLink
 import bot.dusk.nativeapp.protocol.PendingSignIn
 import bot.dusk.nativeapp.protocol.Place
 import bot.dusk.nativeapp.protocol.RelaySecrets
@@ -22,9 +23,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** [name]: what the person calls this workspace on this phone; its identity and address stay the workspace's own. */
+/**
+ * [name]: what the person calls this workspace on this phone; its identity and address stay the workspace's own.
+ * [instabox]: the owner's InstaBox machine this workspace runs on, and the key that resumes it.
+ */
 @Serializable
-data class SavedPlace(val place: Place, val token: String, val relay: RelaySecrets? = null, val name: String? = null) {
+data class SavedPlace(val place: Place, val token: String, val relay: RelaySecrets? = null, val name: String? = null, val instabox: InstaBoxLink? = null) {
     val shown: String get() = name?.trim()?.takeIf { it.isNotEmpty() } ?: place.label
 }
 

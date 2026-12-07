@@ -8,6 +8,14 @@ import bot.dusk.nativeapp.protocol.Frame
 import bot.dusk.nativeapp.protocol.HttpError
 import bot.dusk.nativeapp.protocol.Message
 import bot.dusk.nativeapp.protocol.CloudWake
+import bot.dusk.nativeapp.protocol.ConnectionLog
+import bot.dusk.nativeapp.protocol.InstaBoxClient
+import bot.dusk.nativeapp.protocol.InstaBoxError
+import bot.dusk.nativeapp.protocol.InstaBoxLink
+import bot.dusk.nativeapp.protocol.InstaBoxProblem
+import bot.dusk.nativeapp.protocol.MachineState
+import bot.dusk.nativeapp.protocol.MachineWake
+import bot.dusk.nativeapp.protocol.Woke
 import bot.dusk.nativeapp.protocol.Flushed
 import bot.dusk.nativeapp.protocol.Outbox
 import bot.dusk.nativeapp.protocol.Outgoing
@@ -35,6 +43,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -122,6 +131,7 @@ class Workspace(
     private val wakeOnOpen: () -> Boolean = { true },
     private val foreground: () -> Boolean = { true },
     private val account: CloudAccount? = null,
+    private val instabox: InstaBoxClient = InstaBoxClient(),
     private val remember: suspend (SavedPlace) -> Unit,
 ) {
     var saved: SavedPlace = initial
@@ -148,15 +158,35 @@ class Workspace(
     @Volatile private var poweredOff = false
     private var route = ""
     private var keeping: Job? = null
+    /** What this phone did to reach the workspace, for the person to read and share. */
+    val log = ConnectionLog()
+    /** InstaBox turned the key down for a reason only its owner can fix: nothing asks InstaBox again until it is replaced. */
+    @Volatile private var machineRefused: InstaBoxProblem? = null
+    /** A wake through InstaBox that failed holds the next automatic one off until then; the person asking wakes it at once. */
+    @Volatile private var wakeHeldUntil = 0L
 
     fun start() {
         if (loop?.isActive == true) return
         wantWake = foreground() && wakeOnOpen()
         loop = scope.launch {
             restore()
+            log.add(if (wantWake) "Opened; wakes the workspace if it sleeps" else "Opened")
             run()
         }
-        keeping = scope.launch { keepConversations() }
+        keeping = scope.launch {
+            launch { keepLog() }
+            keepConversations()
+        }
+    }
+
+    /** The person linked, replaced or removed the InstaBox machine this workspace runs on: tried again at once. */
+    fun relink(link: InstaBoxLink?) {
+        saved = saved.copy(instabox = link)
+        machineRefused = null
+        wakeHeldUntil = 0
+        log.add(if (link == null) "InstaBox wake removed" else "InstaBox wake set up for machine ${link.machineName.ifBlank { "(unnamed)" }}")
+        wantWake = true
+        retryNow.trySend(Unit)
     }
 
     fun retry() { retryNow.trySend(Unit) }
@@ -166,7 +196,9 @@ class Workspace(
 
     /** The person asked for the workspace: a sleeping Cloud starts now. */
     fun wake() {
+        if (!wantWake) log.add("Wake asked for (a tap or a message)")
         wantWake = true
+        wakeHeldUntil = 0
         retryNow.trySend(Unit)
     }
 
@@ -176,7 +208,9 @@ class Workspace(
      * keeps a Cloud awake: a Cloud that falls asleep while the app stays open sleeps until the next of these.
      */
     fun nudge(networkChanged: Boolean) {
-        when (_state.value.link) {
+        val link = _state.value.link
+        if (link !is Link.Online && link !is Link.Syncing) log.add(if (networkChanged) "Network changed" else "Back in the app")
+        when (link) {
             is Link.Offline -> {
                 if (foreground() && wakeOnOpen()) wantWake = true
                 retryNow.trySend(Unit)
@@ -209,6 +243,7 @@ class Workspace(
     /** Shows the conversations kept from last time and queues again what was never sent, before the first connection. */
     private suspend fun restore() {
         val store = store ?: return
+        runCatching { store.connectionLog() }.getOrNull()?.let { log.restore(ConnectionLog.decode(it)) }
         val kept = runCatching { store.snapshot() }.getOrNull()
         val waiting = runCatching { store.outbox() }.getOrNull()
         _state.update { s ->
@@ -217,6 +252,14 @@ class Workspace(
             next
         }
         if (waiting != null) sending.withLock { queue { waiting.items.forEach { add(it) } } }
+    }
+
+    private suspend fun keepLog() {
+        val store = store ?: return
+        log.entries.drop(1).collectLatest {
+            delay(2_000)
+            runCatching { store.saveConnectionLog(log.encode()) }
+        }
     }
 
     /** Writes the conversations down a few seconds after they last changed, once the workspace itself has sent them. */
@@ -235,6 +278,7 @@ class Workspace(
             _state.update { it.copy(link = Link.Connecting) }
             try {
                 val connected = open(extra) ?: continue
+                log.add("Connected over ${connected.route.substringBefore(':')}")
                 attempt = 0
                 wantWake = false
                 adopt(connected)
@@ -276,6 +320,9 @@ class Workspace(
     private suspend fun open(extra: List<Route>): Connected? {
         val connector = Connector(saved.place, saved.token, saved.relay)
         val first = try { return connector.connect(extra) } catch (e: CancellationException) { throw e } catch (e: Exception) { e }
+        val link = saved.instabox
+        val instaboxPage = (first.power as? Power.Waking)?.providerPaused == true
+        if (link != null && (first.power == null || instaboxPage) && !(first is HttpError && first.status in 400..499)) return viaInstaBox(link, connector, extra, first)
         val owned = account?.owns() == true
         when (val power = first.power) {
             null -> when {
@@ -297,6 +344,52 @@ class Workspace(
             is WakeOutcome.Limited -> { limited(outcome.retryAfterMs); null }
             WakeOutcome.Gone -> gone()
             is WakeOutcome.Failed -> throw outcome.reason
+        }
+    }
+
+    /**
+     * The workspace runs on its owner's own InstaBox machine, which InstaBox pauses when idle; nothing reaches dusk bot on a
+     * paused machine, and its address does not wake it. InstaBox says whether it sleeps; a sleeping one is shown asleep until
+     * someone wants it, then resumed through InstaBox's API with the owner's key and opened once dusk bot answers again.
+     */
+    private suspend fun viaInstaBox(link: InstaBoxLink, connector: Connector, extra: List<Route>, first: Exception): Connected? {
+        machineRefused?.let { throw InstaBoxError(0, "not_asked", it) }
+        val machine = try {
+            instabox.machine(link.key, link.machineId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: InstaBoxError) {
+            log.add("Can't reach the workspace (${MachineWake.brief(first)}); InstaBox answered ${e.status} ${e.code}")
+            if (e.problem.needsOwner) { machineRefused = e.problem; throw e }
+            throw first
+        } catch (e: Exception) {
+            log.add("Can't reach the workspace (${MachineWake.brief(first)}) or InstaBox (${e.javaClass.simpleName})")
+            throw first
+        }
+        log.add("Can't reach the workspace (${MachineWake.brief(first)}); InstaBox says the machine is ${machine.word}${if (machine.word == "running" && !machine.ready) ", not ready" else ""}")
+        val held = System.currentTimeMillis() < wakeHeldUntil && queued.isEmpty()
+        when (machine.state) {
+            MachineState.Running -> throw first
+            MachineState.Failed -> throw InstaBoxError(200, "machine_${machine.word}", InstaBoxProblem.NotFound)
+            MachineState.Asleep, MachineState.Stopping -> if (!wanted() || held) { asleep(); return null }
+            MachineState.Starting -> Unit
+        }
+        val woke = MachineWake.untilReady(
+            read = { instabox.machine(link.key, link.machineId) },
+            start = { m, key -> instabox.start(link.key, m, key) },
+            open = { connector.connect(extra) },
+            stage = { stage -> _state.update { it.copy(link = Link.Waking(stage)) } },
+            notes = { log.add(it) },
+        )
+        return when (woke) {
+            is Woke.Ready -> woke.value
+            is Woke.Failed -> {
+                val problem = (woke.reason as? InstaBoxError)?.problem
+                if (problem?.needsOwner == true) machineRefused = problem
+                wakeHeldUntil = System.currentTimeMillis() + WAKE_HOLD_MS
+                wantWake = false
+                throw woke.reason
+            }
         }
     }
 
@@ -338,6 +431,7 @@ class Workspace(
     }
 
     private fun describe(e: Throwable): String = when (e) {
+        is InstaBoxError -> if (e.problem.needsOwner) "${e.problem.says}. Check InstaBox wake in Settings, Workspaces." else e.problem.says
         is HttpError -> "The workspace answered ${e.status}"
         is java.net.UnknownHostException, is java.net.ConnectException -> "Can't reach ${saved.shown}"
         is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "${saved.shown} isn't answering"
@@ -352,6 +446,7 @@ class Workspace(
             return
         }
         val wait = Connector.backoff(attempt)
+        log.add("Offline: $reason. Next try in ${wait / 1_000} s")
         _state.update { it.copy(link = Link.Offline(reason, System.currentTimeMillis() + wait)) }
         select<Unit> {
             retryNow.onReceive { }
@@ -707,5 +802,6 @@ class Workspace(
 
     companion object {
         const val LOCAL = "local-"
+        const val WAKE_HOLD_MS = 5 * 60_000L
     }
 }
