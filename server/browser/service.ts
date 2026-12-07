@@ -266,7 +266,7 @@ export class BrowserService {
       page.auth.answerable = () => profile.hub.answersAuth();
       run.offs.push(page.auth.onChange(() => profile.hub.offerAuthPrompt()));
       run.offs.push(page.dialogs.onOpen(() => profile.hub.broadcastControl()), page.dialogs.onClose(() => profile.hub.broadcastControl()));
-      // Chrome's targetInfoChanged follows the address, not the title, so a script's later retitle is read back after a navigation.
+      // Chrome's targetInfoChanged follows the address, not the title, so titles are read back after adoption, navigations and loads.
       const retitle = () => {
         if (!profile.hub.size) return;
         for (const ms of RETITLE_CHECKS_MS) setTimeout(() => void browser.refreshTargets().catch(() => undefined), ms).unref();
@@ -289,6 +289,7 @@ export class BrowserService {
       run.offs.push(page.session.on("Page.frameStartedLoading", (params) => { if (params.frameId === page.frames.mainFrameId) profile.hub.loading(tab, true); }));
       run.offs.push(page.session.on("Page.frameStoppedLoading", (params) => { if (params.frameId === page.frames.mainFrameId) profile.hub.loading(tab, false); }));
       run.offs.push(page.fileChoosers.onChange(() => void profile.hub.offerFileChooser()));
+      retitle();
       if (opener && profile.control.holds(opener)) {
         profile.hub.popup(tab);
         browser.pin(page);
