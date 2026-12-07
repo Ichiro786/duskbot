@@ -53,6 +53,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -148,6 +150,9 @@ fun HomeScreen(
     val moving = if (group == Reorder.Pinned) lists.pinned else lists.chats
     val reorder = remember(group, moving.map { it.key }.toSet()) { ReorderState(moving.map { it.key }) }
     val stop = { home.reordering = null }
+    val context = LocalContext.current
+    val shortcutBots = lists.pinned.mapNotNull { (it as? ChatEntry.OfBot)?.bot }
+    LaunchedEffect(placeId, shortcutBots.map { it.id to it.name }) { publishShortcuts(context, shortcutBots) }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
     val placeList = places?.places?.map { it.place.id to it.shown }.orEmpty()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }

@@ -363,6 +363,7 @@ private fun Conversation(
             ChatBar(
                 LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
                 openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer,
+                shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
             )
             ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -477,6 +478,16 @@ private fun Modifier.listMotion(scope: LazyItemScope, still: Boolean): Modifier 
         fadeOutSpec = tween(160),
     )
 }
+
+/** The conversation as plain text, each message under its speaker's name; tool steps and hidden runs are left out. */
+internal fun transcript(messages: List<Message>, botName: String?, members: List<Bot>): String =
+    messages.filter { !it.hidden && it.kind != "activity" && it.tool == null && it.text.isNotBlank() }.joinToString("\n\n") { m ->
+        val who = when {
+            m.isUser -> "You"
+            else -> members.firstOrNull { it.id == m.from }?.name ?: botName ?: "Bot"
+        }
+        "$who:\n${m.text.trim()}"
+    }
 
 private fun shareText(context: android.content.Context, text: String) {
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))

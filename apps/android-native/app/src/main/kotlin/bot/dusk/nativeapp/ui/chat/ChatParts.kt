@@ -205,6 +205,7 @@ fun ChatBar(
     openTasks: () -> Unit,
     newTask: () -> Unit,
     openComputer: (() -> Unit)? = null,
+    shareChat: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
@@ -259,6 +260,7 @@ fun ChatBar(
                     MenuAction("Conversations", Icons.Rounded.Forum, "chat.menu.tasks") { openTasks() },
                     MenuAction("Bot profile", Icons.Rounded.Person, "chat.menu.profile") { openProfile() },
                     openComputer?.let { MenuAction("Watch its computer", Icons.Rounded.Monitor, "chat.menu.computer") { it() } },
+                    shareChat?.let { MenuAction("Share this conversation", Icons.Rounded.Share, "chat.menu.share") { it() } },
                 )
             }
         }
