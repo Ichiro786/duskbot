@@ -21,13 +21,19 @@ import dev.chrisbanes.haze.hazeEffect
 @OptIn(ExperimentalHazeApi::class)
 val LowResolution: HazeEffectScope.() -> Unit = { inputScale = HazeInputScale.Auto }
 
+private val FullResolution: HazeEffectScope.() -> Unit = {}
+
 val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
+
+/** True under a live picture (the bot's browser or computer), whose glass is blurred at full resolution. */
+val LocalLiveBackdrop = staticCompositionLocalOf { false }
 
 /** Real backdrop blur of whatever the nearest `hazeSource` draws behind it (RenderEffect on API 31+); older phones get the tint alone. */
 @Composable
 fun Modifier.glass(shape: Shape, elevated: Boolean = true): Modifier {
     val tokens = LocalDusk.current
     val haze = LocalHaze.current
+    val live = LocalLiveBackdrop.current
     val base = if (elevated) this.shadow(18.dp, shape, ambientColor = tokens.glassShadow, spotColor = tokens.glassShadow) else this
     val clipped = base.clip(shape)
     val blurred = if (haze != null) clipped.hazeEffect(
@@ -39,7 +45,7 @@ fun Modifier.glass(shape: Shape, elevated: Boolean = true): Modifier {
             noiseFactor = 0f,
             fallbackTint = HazeTint(tokens.glassTint.copy(alpha = 0.94f)),
         ),
-        block = LowResolution,
+        block = if (live) FullResolution else LowResolution,
     ) else clipped.background(tokens.glassTint.copy(alpha = 0.94f))
     return blurred.border(1.dp, tokens.glassBorder, shape)
 }

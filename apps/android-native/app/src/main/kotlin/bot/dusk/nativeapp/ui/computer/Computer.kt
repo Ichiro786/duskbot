@@ -75,6 +75,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,6 +153,7 @@ import bot.dusk.nativeapp.ui.common.menuAnchor
 import bot.dusk.nativeapp.ui.common.rememberHaptic
 import bot.dusk.nativeapp.ui.theme.BotColors
 import bot.dusk.nativeapp.ui.theme.LocalHaze
+import bot.dusk.nativeapp.ui.theme.LocalLiveBackdrop
 import bot.dusk.nativeapp.ui.theme.glass
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.Job
@@ -222,48 +224,50 @@ fun BrowserScreen(model: AppModel, botId: String, threadId: String?, onBack: () 
     var bottomPx by remember { mutableIntStateOf(0) }
     val haze = LocalHaze.current
 
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("browser")) {
-        Box(Modifier.fillMaxSize().let { if (haze != null) it.hazeSource(haze) else it }) {
-            val top = with(density) { (if (fullscreen) 0 else topPx).toDp() }
-            val bottom = with(density) { (if (fullscreen && !typing) 0 else bottomPx).toDp() }
-            Screen(view, session, haptic, Modifier.padding(top = top, bottom = bottom))
-        }
-        StatusCover(view, name, retry = { session.start() }, Modifier.align(Alignment.Center))
-        AnimatedVisibility(
-            !fullscreen, Modifier.align(Alignment.TopCenter).onSizeChanged { topPx = it.height },
-            enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
-        ) {
-            TopBar(name, view, session, onBack = ::leave, fullscreen = { fullscreen = true }, landscape = landscape, rotate = { landscape = !landscape })
-        }
-        Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-        ) {
-            AnimatedVisibility(!fullscreen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-                ControlBar(
-                    view, busy,
-                    paste = {
-                        val text = clipboard.getText()?.text
-                        if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar("Nothing to paste on this phone") }
-                        else if (session.inputs(BrowserInput.text(text))) {
-                            haptic(Haptic.CONFIRM)
-                            scope.launch { snackbar.showSnackbar("Pasted into the page") }
-                        }
-                    },
-                    keyboard = { typing = !typing },
-                    take = { haptic(Haptic.CONFIRM); session.take() },
-                    handBack = { haptic(Haptic.CONFIRM); typing = false; session.handBack() },
-                    stop = { bot?.let { b -> haptic(Haptic.REJECT); ws.act { it.interrupt(b.id, null, b.threadId) } } },
-                )
+    CompositionLocalProvider(LocalLiveBackdrop provides true) {
+        Box(Modifier.fillMaxSize().background(Color.Black).testTag("browser")) {
+            Box(Modifier.fillMaxSize().let { if (haze != null) it.hazeSource(haze) else it }) {
+                val top = with(density) { (if (fullscreen) 0 else topPx).toDp() }
+                val bottom = with(density) { (if (fullscreen && !typing) 0 else bottomPx).toDp() }
+                Screen(view, session, haptic, Modifier.padding(top = top, bottom = bottom))
             }
-            AnimatedVisibility(typing && view.controller == Controller.You, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-                KeyLine(session, onClose = { typing = false })
+            StatusCover(view, name, retry = { session.start() }, Modifier.align(Alignment.Center))
+            AnimatedVisibility(
+                !fullscreen, Modifier.align(Alignment.TopCenter).onSizeChanged { topPx = it.height },
+                enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut(),
+            ) {
+                TopBar(name, view, session, onBack = ::leave, fullscreen = { fullscreen = true }, landscape = landscape, rotate = { landscape = !landscape })
             }
-        }
-        AnimatedVisibility(fullscreen, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
-            Row(Modifier.statusBarsPadding().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (view.controller == Controller.You) FloatingIcon(Icons.Rounded.Keyboard, "Type on the page", { typing = !typing }, Modifier.testTag("browser.fullscreen.keyboard"))
-                FloatingIcon(Icons.Rounded.FullscreenExit, "Leave full screen", { fullscreen = false }, Modifier.testTag("browser.fullscreen.exit"))
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { bottomPx = it.height }
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+            ) {
+                AnimatedVisibility(!fullscreen, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                    ControlBar(
+                        view, busy,
+                        paste = {
+                            val text = clipboard.getText()?.text
+                            if (text.isNullOrEmpty()) scope.launch { snackbar.showSnackbar("Nothing to paste on this phone") }
+                            else if (session.inputs(BrowserInput.text(text))) {
+                                haptic(Haptic.CONFIRM)
+                                scope.launch { snackbar.showSnackbar("Pasted into the page") }
+                            }
+                        },
+                        keyboard = { typing = !typing },
+                        take = { haptic(Haptic.CONFIRM); session.take() },
+                        handBack = { haptic(Haptic.CONFIRM); typing = false; session.handBack() },
+                        stop = { bot?.let { b -> haptic(Haptic.REJECT); ws.act { it.interrupt(b.id, null, b.threadId) } } },
+                    )
+                }
+                AnimatedVisibility(typing && view.controller == Controller.You, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
+                    KeyLine(session, onClose = { typing = false })
+                }
+            }
+            AnimatedVisibility(fullscreen, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
+                Row(Modifier.statusBarsPadding().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (view.controller == Controller.You) FloatingIcon(Icons.Rounded.Keyboard, "Type on the page", { typing = !typing }, Modifier.testTag("browser.fullscreen.keyboard"))
+                    FloatingIcon(Icons.Rounded.FullscreenExit, "Leave full screen", { fullscreen = false }, Modifier.testTag("browser.fullscreen.exit"))
+                }
             }
         }
     }
