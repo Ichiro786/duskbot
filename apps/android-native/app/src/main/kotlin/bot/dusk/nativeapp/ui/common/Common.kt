@@ -267,6 +267,6 @@ fun whenText(at: Long, now: Long = System.currentTimeMillis()): String {
 fun Modifier.pressScale(source: InteractionSource, pressed: Float = 0.96f): Modifier {
     val down by source.collectIsPressedAsState()
     val still = LocalDusk.current.reducedMotion
-    val scale by animateFloatAsState(if (down && !still) pressed else 1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "press")
-    return graphicsLayer { scaleX = scale; scaleY = scale }
+    val scale = animateFloatAsState(if (down && !still) pressed else 1f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium), label = "press")
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
 }

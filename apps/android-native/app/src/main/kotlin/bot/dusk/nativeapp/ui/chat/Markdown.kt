@@ -23,6 +23,30 @@ object Markdown {
     private val RULE = Regex("^ {0,3}([-*_])(\\s*\\1){2,}\\s*$")
     private val TABLE_SEP = Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
 
+    /**
+     * Where [source] can be cut so that blocks before the cut never change as more text is appended: the start of its
+     * last blank line outside a code fence. Parsing the two halves gives the same blocks as parsing it whole.
+     */
+    fun settled(source: String): Int {
+        var cut = 0
+        var marker: String? = null
+        var start = 0
+        while (start <= source.length) {
+            val end = source.indexOf('\n', start).let { if (it < 0) source.length else it }
+            val line = source.substring(start, end).trimEnd('\r')
+            val open = marker
+            if (open != null) {
+                if (line.trimStart().let { it.startsWith(open) && it.trim().all { c -> c == open[0] } }) marker = null
+            } else {
+                val trimmed = line.trimStart()
+                if ((trimmed.startsWith("```") || trimmed.startsWith("~~~")) && end < source.length) FENCE.matchEntire(line)?.let { marker = it.groupValues[1] }
+                else if (line.isBlank() && end < source.length) cut = start
+            }
+            start = end + 1
+        }
+        return cut
+    }
+
     fun blocks(source: String): List<Block> {
         val out = mutableListOf<Block>()
         val lines = source.replace("\r\n", "\n").split('\n')

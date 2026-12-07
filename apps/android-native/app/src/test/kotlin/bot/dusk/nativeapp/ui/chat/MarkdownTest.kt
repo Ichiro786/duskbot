@@ -81,4 +81,23 @@ class MarkdownTest {
         assertTrue(tokens.contains(Token.Text to "\"x\""))
         assertTrue(tokens.contains(Token.Number to "42"))
     }
+
+    @Test
+    fun aReplyParsedInTwoAtItsSettledPointGivesTheSameBlocksAtEveryLength() {
+        val reply = listOf(
+            "Here is the plan.", "", "1. first", "2. second", "", "```kotlin", "val a = 1", "", "val b = 2", "```", "",
+            "> quoted", "> more", "", "| a | b |", "|---|---|", "| 1 | 2 |", "", "- [x] done", "  carried on", "", "~~~", "", "~~~", "", "Done.",
+        ).joinToString("\n")
+        for (length in 0..reply.length) {
+            val text = reply.substring(0, length)
+            val cut = Markdown.settled(text)
+            assertEquals("at $length", Markdown.blocks(text), Markdown.blocks(text.substring(0, cut)) + Markdown.blocks(text.substring(cut)))
+        }
+    }
+
+    @Test
+    fun aBlankLineInsideAnOpenFenceIsNotSettled() {
+        val text = "Intro\n\n```\ncode\n\nmore"
+        assertEquals("Intro\n".length, Markdown.settled(text))
+    }
 }

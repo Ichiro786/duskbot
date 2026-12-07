@@ -3,8 +3,9 @@ package bot.dusk.nativeapp.ui.chat
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.toSize
@@ -69,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -188,22 +190,24 @@ fun inline(text: String, base: Color): AnnotatedString {
 
 @Composable
 fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, cursor: Boolean = false) {
-    val blocks = remember(text) { Markdown.blocks(text) }
+    val cut = Markdown.settled(text)
+    val head = remember(text.substring(0, cut)) { Markdown.blocks(text.substring(0, cut)) }
+    val blocks = remember(head, text) { head + Markdown.blocks(text.substring(cut)) }
     val type = MaterialTheme.typography
     val endsInText = blocks.lastOrNull() is Block.Paragraph
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((index, block) in blocks.withIndex()) when (block) {
+        for ((index, block) in blocks.withIndex()) key(index) { when (block) {
             is Block.Paragraph -> if (cursor && index == blocks.lastIndex) {
                 Text(
-                    buildAnnotatedString { append(inline(block.text, color)); append(" "); appendInlineContent(CURSOR, "●") },
+                    buildAnnotatedString { append(inlineOf(block.text, color)); append(" "); appendInlineContent(CURSOR, "●") },
                     style = type.bodyLarge, color = color, inlineContent = mapOf(CURSOR to cursorContent(color)),
                 )
-            } else Text(inline(block.text, color), style = type.bodyLarge, color = color)
-            is Block.Heading -> Text(inline(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
+            } else Text(inlineOf(block.text, color), style = type.bodyLarge, color = color)
+            is Block.Heading -> Text(inlineOf(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
             is Block.Quote -> Row(Modifier.padding(vertical = 2.dp)) {
                 Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
                 Spacer(Modifier.width(10.dp))
-                Text(inline(block.text, color), style = type.bodyLarge, color = color.copy(alpha = 0.8f))
+                Text(inlineOf(block.text, color), style = type.bodyLarge, color = color.copy(alpha = 0.8f))
             }
             is Block.Item -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                 val bullet = when {
@@ -213,17 +217,20 @@ fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, curs
                     else -> "•"
                 }
                 Text(bullet, style = type.bodyLarge, color = color.copy(alpha = 0.7f), modifier = Modifier.widthIn(min = 22.dp))
-                Text(inline(block.text, color), style = type.bodyLarge, color = color)
+                Text(inlineOf(block.text, color), style = type.bodyLarge, color = color)
             }
             is Block.Code -> CodeBlock(block.language, block.code)
             is Block.Table -> TableBlock(block, color)
             Block.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-        }
+        } }
         if (cursor && !endsInText) PulseDot(color)
     }
 }
 
 private const val CURSOR = "cursor"
+
+@Composable
+private fun inlineOf(text: String, color: Color): AnnotatedString = remember(text, color) { inline(text, color) }
 
 private fun cursorContent(color: Color) = InlineTextContent(Placeholder(0.6.em, 0.6.em, PlaceholderVerticalAlign.Center)) { PulseDot(color, Modifier.fillMaxSize()) }
 
@@ -403,7 +410,7 @@ fun Bubble(
     revealFrom: Int? = null,
     held: Boolean = false,
     onReact: ((String) -> Unit)? = null,
-    places: MutableMap<String, Rect>? = null,
+    places: MutableMap<String, LayoutCoordinates>? = null,
 ) {
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
@@ -427,7 +434,8 @@ fun Bubble(
         val text = if (revealFrom != null) rememberReveal(full, revealFrom) else full
         if (full.isNotBlank()) {
             val sending by animateFloatAsState(if (pending && !failed) 1f else 0f, tween(240), label = "sending")
-            var bounds by remember { mutableStateOf(Rect.Zero) }
+            val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            fun bounds() = boundsOf(placed[0])
             var pressed by remember { mutableStateOf(false) }
             val sink by animateFloatAsState(if (pressed && !dusk.reducedMotion) 0.96f else 1f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium), label = "sink")
             Row(verticalAlignment = Alignment.Bottom) {
@@ -439,13 +447,13 @@ fun Bubble(
                 BubbleBody(
                     text, mine, highlighted,
                     Modifier
-                        .onGloballyPositioned { bounds = Rect(it.positionInRoot(), it.size.toSize()); places?.put(message.id, bounds) }
+                        .onPlaced { placed[0] = it; places?.put(message.id, it) }
                         .graphicsLayer { scaleX = sink; scaleY = sink; alpha = if (held) 0f else 1f }
-                        .semantics { onLongClick("Message actions") { onLong(message, bounds); true } }
+                        .semantics { onLongClick("Message actions") { onLong(message, bounds()); true } }
                         .pointerInput(message.id) {
                             detectTapGestures(
                                 onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                                onLongPress = { onLong(message, bounds) },
+                                onLongPress = { onLong(message, bounds()) },
                             )
                         },
                 )
@@ -509,3 +517,7 @@ fun LiveBubble(text: String?, body: String?, color: String?, onShown: (Int) -> U
         }
     }
 }
+
+/** Where a placed bubble is on screen now; worked out only when asked, not on every scroll frame. */
+internal fun boundsOf(coordinates: LayoutCoordinates?): Rect =
+    coordinates?.takeIf { it.isAttached }?.let { Rect(it.positionInRoot(), it.size.toSize()) } ?: Rect.Zero

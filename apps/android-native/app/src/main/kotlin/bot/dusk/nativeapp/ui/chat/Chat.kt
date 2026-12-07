@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -98,6 +99,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -241,7 +243,7 @@ private fun Conversation(
     var selecting by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<Message?>(null) }
     var focus by remember { mutableStateOf(focusMessage?.let { it to 0 }) }
-    val places = remember(threadId) { HashMap<String, Rect>() }
+    val places = remember(threadId) { HashMap<String, LayoutCoordinates>() }
     val roomId = if (bot == null) roomIdOf(state, threadId) else null
     val pinnedId = bot?.pinnedMessageId ?: state.rooms.firstOrNull { it.id == roomId }?.pinnedMessageId
     val pinned = pinnedId?.let { id -> messages?.firstOrNull { it.id == id } }
@@ -292,9 +294,19 @@ private fun Conversation(
             highlighted = null
         } else if (hasMore && !loadingOlder && entries.isNotEmpty()) ws.loadOlder(threadId)
     }
-    LaunchedEffect(messages?.lastOrNull()?.id) {
-        if (list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0)
+    val newest = messages?.lastOrNull()?.id
+    val bottomOf = remember(threadId) { arrayOfNulls<String>(1) }
+    SideEffect {
+        val now = "$newest/$showLive"
+        if (bottomOf[0] != now) {
+            bottomOf[0] = now
+            if (list.firstVisibleItemIndex == 0) list.requestScrollToItem(0)
+        }
     }
+    LaunchedEffect(newest) {
+        if (list.firstVisibleItemIndex in 1..2) list.animateScrollToItem(0)
+    }
+    val scrolledUnder by remember { derivedStateOf { list.canScrollForward } }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding().testTag("chat")) {
         when {
@@ -349,7 +361,7 @@ private fun Conversation(
                             message, reader,
                             onCopy = { clipboard.setText(AnnotatedString(splitAttachments(message.text).text)); scope.launch { snackbar.showSnackbar("Copied") } },
                             onShare = { shareText(context, splitAttachments(message.text).text) },
-                            onMore = { held = message to (places[message.id] ?: Rect.Zero) },
+                            onMore = { held = message to boundsOf(places[message.id]) },
                         )
                     }
                     }
@@ -366,6 +378,7 @@ private fun Conversation(
                 LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
                 openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer,
                 shareChat = messages?.takeIf { list -> list.any { !it.hidden && it.text.isNotBlank() } }?.let { list -> { shareText(context, transcript(list, bot?.name, memberBots)) } },
+                scrolledUnder = { scrolledUnder },
             )
             ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
