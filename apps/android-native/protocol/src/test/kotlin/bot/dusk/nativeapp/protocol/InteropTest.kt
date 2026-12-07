@@ -156,7 +156,7 @@ class InteropTest {
 
         fun keep(name: String) { frame?.let { File(pages, "$name.jpg").writeBytes(it) } }
 
-        /** Takes the browser as a 412×700 phone and leaves it one tab, whatever the tests before left. */
+        /** Takes the browser as a 412×700 phone and leaves it one tab, whatever the tests before left. A new tab is known by its address: its title can stay blank. */
         suspend fun open(url: String, newTab: Boolean = false, title: (String) -> Boolean) {
             until("ready") { viewer.isNotEmpty() }
             client.browserAction(botId, viewer, BrowserInput.simple("take"))
@@ -165,8 +165,10 @@ class InteropTest {
             tabs.filter { !it.active }.forEach { client.browserAction(botId, viewer, BrowserInput.tab("tab-close", it.id)) }
             until("one tab is left") { tabs.size == 1 }
             titles = emptyList()
+            val before = addresses.size
             client.browserAction(botId, viewer, if (newTab) BrowserInput.newTab(url) else BrowserInput.navigate(url))
-            until("$url opened") { titles.any(title) }
+            if (newTab) until("$url opened in a new tab") { addresses.drop(before).any { it.startsWith(url) } }
+            else until("$url opened") { titles.any(title) }
             settle(2_000)
         }
 
