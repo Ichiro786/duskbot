@@ -507,7 +507,7 @@ class JourneyTest {
         back(); back()
         await("home")
         await("home.pinned")
-        assertTrue("Tonal shows its own header", has("home.newBot") && has("home.place"))
+        assertTrue("Tonal shows its own header", has("home.settings") && has("home.newBot"))
         saveShot("07-home-tonal")
         openBot("Rivet")
         rule.waitUntil(30_000) { has("reply.actions") }
