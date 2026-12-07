@@ -13,7 +13,7 @@ import { constants as fsConstants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { extname } from "node:path";
-import { pipeline } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 import type { AppDocs } from "./app-docs.ts";
 import type { PageVideo } from "./pages/bundle.ts";
@@ -84,6 +84,19 @@ async function openRecordedVideo(video: PageVideo): Promise<FileHandle | null> {
   return null;
 }
 
+/** The last byte waits until the file is closed: a client holding the whole body may replace the file at once, and
+ * Windows refuses to replace a file that is still open. */
+async function sendBytes(handle: FileHandle, res: ServerResponse, start: number, end: number): Promise<void> {
+  const last = Buffer.alloc(1);
+  const sent = await (async () => {
+    if (end > start) await pipeline(handle.createReadStream({ start, end: end - 1, autoClose: false }), res, { end: false });
+    return (await handle.read(last, 0, 1, end)).bytesRead === 1;
+  })().then((ok) => ok, () => false);
+  await handle.close().catch(() => {});
+  if (sent) res.end(last);
+  else res.destroy();
+}
+
 export function createPageFiles(deps: { docs: AppDocs; now?: () => number }) {
   const now = deps.now ?? Date.now;
   const tokens = new Map<string, PageFilesTarget & { used: number }>();
@@ -118,7 +131,7 @@ export function createPageFiles(deps: { docs: AppDocs; now?: () => number }) {
       res.end();
       return;
     }
-    pipeline(handle.createReadStream({ start, end }), res, () => {});
+    void sendBytes(handle, res, start, end);
   };
 
   return {
