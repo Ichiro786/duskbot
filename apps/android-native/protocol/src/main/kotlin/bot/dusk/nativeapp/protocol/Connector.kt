@@ -38,6 +38,10 @@ class Connector(private val place: Place, private val token: String, private val
     @Volatile var edge: Route? = null
         private set
 
+    /** The power word of the last connection's refusal, or null when the last one opened or nothing carried one. */
+    @Volatile var lastPower: Power? = null
+        private set
+
     /**
      * Where a wake can land, best first. Only the public edge starts a paused machine: a LAN address, the relay or the
      * home's own tunnel reach nothing while it sleeps, so a wake is never sent there.
@@ -81,6 +85,7 @@ class Connector(private val place: Place, private val token: String, private val
             val client = WorkspaceClient(transport)
             try {
                 val snapshot = withTimeout(if (route is Route.Relay) 25_000 else Pairing.timeout(route, routes).coerceAtLeast(6_000)) { client.snapshot(messages) }
+                lastPower = null
                 return Connected(client, snapshot, Pairing.routeKey(route))
             } catch (e: CancellationException) {
                 transport.close()
@@ -96,6 +101,7 @@ class Connector(private val place: Place, private val token: String, private val
                 last = e
             }
         }
+        lastPower = powered?.power
         throw powered ?: last ?: java.io.IOException("no route")
     }
 }

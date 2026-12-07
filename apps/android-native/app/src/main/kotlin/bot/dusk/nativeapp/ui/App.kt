@@ -45,6 +45,7 @@ import bot.dusk.nativeapp.ui.profile.CreateBotScreen
 import bot.dusk.nativeapp.ui.profile.ProfileScreen
 import bot.dusk.nativeapp.ui.search.SearchScreen
 import bot.dusk.nativeapp.ui.settings.AboutScreen
+import bot.dusk.nativeapp.ui.settings.AccountScreen
 import bot.dusk.nativeapp.ui.settings.AppearanceScreen
 import bot.dusk.nativeapp.ui.settings.PhonesScreen
 import bot.dusk.nativeapp.ui.settings.PlacesScreen
@@ -70,6 +71,7 @@ object Routes {
     const val ROUTINES = "settings/routines?bot={bot}"
     const val PHONES = "settings/phones"
     const val ABOUT = "settings/about"
+    const val ACCOUNT = "settings/account"
     const val BROWSER = "browser/{botId}?thread={thread}"
     const val AGENT = "agent/{botId}/{page}"
 
@@ -115,6 +117,9 @@ private fun Errors(model: AppModel, snackbar: SnackbarHostState) {
     val workspace by model.workspace.collectAsStateWithLifecycle()
     LaunchedEffect(workspace) {
         workspace?.errors?.collect { snackbar.showSnackbar(it) }
+    }
+    LaunchedEffect(Unit) {
+        model.problems.collect { snackbar.showSnackbar(it) }
     }
 }
 
@@ -207,6 +212,7 @@ private fun Graph(nav: NavHostController, model: AppModel, appearance: Appearanc
         composable(Routes.ROUTINES, arguments = listOf(navArgument("bot") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry -> RoutinesScreen(model, botId = entry.arguments?.getString("bot"), onBack = { nav.popBackStack() }) }
         composable(Routes.PHONES) { PhonesScreen(model, onBack = { nav.popBackStack() }) }
         composable(Routes.ABOUT) { AboutScreen(onBack = { nav.popBackStack() }) }
+        composable(Routes.ACCOUNT) { AccountScreen(model, onBack = { nav.popBackStack() }) }
         composable(Routes.BROWSER, arguments = listOf(navArgument("thread") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
             val botId = entry.arguments?.getString("botId") ?: return@composable
             BrowserScreen(model, botId, entry.arguments?.getString("thread"), onBack = { nav.popBackStack() })

@@ -12,8 +12,9 @@ sealed interface Power {
     /** Asleep, and nobody is waking it. */
     data object Asleep : Power
 
-    /** The edge is starting the machine. */
-    data class Waking(val retryAfterMs: Long) : Power
+    /** The edge is starting the machine. [providerPaused]: the provider's own pause page answered, which only the
+     *  account service can resume while it still reads the home as running. */
+    data class Waking(val retryAfterMs: Long, val providerPaused: Boolean = false) : Power
 
     /** Woken too often this hour: the edge starts no machine for it until [retryAfterMs] has passed. */
     data class Limited(val retryAfterMs: Long) : Power
@@ -36,7 +37,7 @@ sealed interface Power {
                 status == 429 && !json && body.orEmpty().contains("woken too often", ignoreCase = true) -> Limited(retry ?: 300_000)
                 status == 503 && word == "asleep" -> Asleep
                 status == 503 && (word == "waking" || (word == null && retry != null && !json)) -> Waking(retry ?: 5_000)
-                status >= 500 && word == null && !json && PROVIDER_PAUSE.containsMatchIn(body.orEmpty().take(2_000)) -> Waking(5_000)
+                status >= 500 && word == null && !json && PROVIDER_PAUSE.containsMatchIn(body.orEmpty().take(2_000)) -> Waking(5_000, providerPaused = true)
                 else -> null
             }
         }

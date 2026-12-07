@@ -24,7 +24,7 @@ class CloudPowerTest {
         assertEquals(Power.Waking(5_000), edge(503, "x-omb-cloud-power" to "waking"))
         assertEquals(Power.Limited(300_000), edge(429, "retry-after" to "300", "content-type" to "text/plain; charset=utf-8", body = "This dusk bot was woken too often this hour. Try again later."))
         assertEquals(Power.Gone, edge(410, "x-dusk-cloud-power" to "gone"))
-        assertEquals(Power.Waking(5_000), edge(502, body = "<html>Sandbox offline</html>"))
+        assertEquals(Power.Waking(5_000, providerPaused = true), edge(502, body = "<html>Sandbox offline</html>"))
         assertNull(edge(503, "content-type" to "application/json", body = "{\"error\":\"busy\"}"))
         assertNull(edge(429, "content-type" to "application/json", body = "{\"error\":\"slow down\"}"))
         assertNull(edge(500, body = "boom"))

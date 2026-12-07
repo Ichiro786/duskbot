@@ -49,6 +49,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="duskbot" android:host="pair" />
                 <data android:scheme="duskbot" android:host="open" />
+                <data android:scheme="duskbot" android:host="auth" />
+                <data android:scheme="duskbot" android:host="signin" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

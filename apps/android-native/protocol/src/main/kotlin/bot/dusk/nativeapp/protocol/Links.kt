@@ -46,7 +46,8 @@ sealed interface Scanned {
     data class Pair(val payload: LinkPayload) : Scanned
     data class Code(val code: String, val origin: String? = null) : Scanned
     data object Store : Scanned
-    data object SignIn : Scanned
+    /** A desktop's "sign in a phone" link: the account's email and, when it carries one, the one-time phone code. */
+    data class SignIn(val email: String, val code: String?, val preview: Boolean) : Scanned
 }
 
 object Links {
@@ -167,10 +168,20 @@ object Links {
     }
 
     /** What a scanned QR or typed text is (src/mobile/connection/pair.ts readScanned and parseTypedPairing). */
+    /** `duskbot://signin?c=...&email=...&s=...` (shared/mobile-link.ts parseSignInLink). */
+    fun signIn(link: String): Scanned.SignIn {
+        val query = link.substringAfter('?', "").split('&').mapNotNull {
+            val i = it.indexOf('='); if (i <= 0) null else it.substring(0, i) to java.net.URLDecoder.decode(it.substring(i + 1), "UTF-8")
+        }.toMap()
+        val email = query["email"].orEmpty().trim().takeIf { it.length <= 254 && Regex("^[^\\s@]+@[^\\s@]+$").matches(it) }.orEmpty()
+        val code = query["c"]?.uppercase()?.takeIf { Regex("^[A-Z]{8}$").matches(it) }
+        return Scanned.SignIn(email, code, query["s"] == "preview")
+    }
+
     fun readScanned(input: String): Scanned? {
         if (isStoreLink(input)) return Scanned.Store
         val value = appLinkFromUniversal(input) ?: input.trim()
-        if (value.startsWith("duskbot://signin")) return Scanned.SignIn
+        if (value.startsWith("duskbot://signin")) return signIn(value)
         if (value.startsWith("duskbot:")) return parseMobileLink(value)?.let(Scanned::Pair)
         serverPairQr(value)?.let { return it }
         val code = value.replace(Regex("[-\\s]"), "").uppercase()
