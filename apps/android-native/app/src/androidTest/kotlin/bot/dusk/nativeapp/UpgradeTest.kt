@@ -40,6 +40,6 @@ class UpgradeTest {
         rule.waitUntil(90_000) { model.workspace.value?.state?.value?.link is Link.Online }
         rule.waitUntil(30_000) { has("tile.Rivet") }
         Thread.sleep(600)
-        saveShot("44-after-upgrade")
+        saveShot("46-after-upgrade")
     }
 }

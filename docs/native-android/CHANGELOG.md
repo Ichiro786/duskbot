@@ -5,7 +5,8 @@
 ### Installing over 0.3.0
 
 - Same application ID and signing key, and a higher version code (the CI run number), so it installs in place.
-  Pairings, appearance and drafts carry over. CI installs a released build first and upgrades it (`UpgradeTest`).
+  Pairings, appearance and drafts are kept where 0.3.0 kept them. CI installs the 0.3.0 APK people have, pairs it, installs this build
+  over it and checks the pairing still opens the workspace (`UpgradeTest`, shot 46).
 - The vault gains two optional fields (the account and a pending browser sign-in); an older vault reads as before.
   A vault that exists but cannot be opened is never overwritten any more: the app says it couldn't save instead.
 

@@ -59,5 +59,5 @@ Native-only rows from the brief:
 | Real backdrop blur | Done: Haze 1.6, RenderEffect on API 31+ | emulator screenshots |
 | Keyboard and + fix | Done | emulator (`ComposerKeyboardTest`, `JourneyTest`) |
 | Separate application id | Done: `bot.dusk.nativeapp` | CI build |
-| Installs over the previous release | Done: same committed signing key, version code from the CI run number | emulator (`UpgradeTest` installs the 0.2.0 APK, pairs it, upgrades in place) |
+| Installs over the previous release | Done: same committed signing key, version code from the CI run number | emulator (`UpgradeTest` installs the 0.3.0 APK, pairs it, upgrades in place) |
 | Frosted menus and dialogs, no Material 2 dropdowns or alerts | Done: `GlassMenu`/`GlassDropdown`, `GlassDialog` | emulator screenshots 31, 35–37 |
