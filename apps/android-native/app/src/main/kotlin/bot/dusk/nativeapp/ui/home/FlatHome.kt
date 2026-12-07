@@ -1,5 +1,7 @@
 package bot.dusk.nativeapp.ui.home
 
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.animation.core.animateFloatAsState
@@ -313,7 +315,9 @@ private fun FlatRow(entry: ChatEntry, state: WorkspaceState, style: FlatStyle, o
     val press = remember { MutableInteractionSource() }
     val home = LocalHome.current
     val picked = entry.key in home.selected
-    Box(modifier.pressScale(press, 0.98f).let { if (picked) it.background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)) else it }) {
+    val pick = animateFloatAsState(if (picked) 1f else 0f, tween(200), label = "picked")
+    val pickColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+    Box(modifier.pressScale(press, 0.98f).drawBehind { if (pick.value > 0f) drawRect(pickColor.copy(alpha = pickColor.alpha * pick.value)) }) {
         Row(
             Modifier.fillMaxWidth()
                 .combinedClickable(

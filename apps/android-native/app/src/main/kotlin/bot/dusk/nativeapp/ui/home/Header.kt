@@ -157,7 +157,7 @@ private fun NewBotButton(look: HeaderLook, wordy: Boolean, onClick: () -> Unit) 
     val shape = CircleShape
     Row(
         Modifier.height(Tall).pressScale(press, 0.94f)
-            .let { if (look == HeaderLook.Solid) it.glass(shape, elevated = false) else it.dressed(look) }
+            .let { if (look == HeaderLook.Solid) it.glass(shape, elevated = false, style = LocalDusk.current.home) else it.dressed(look) }
             .clip(shape)
             .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = "New bot") { haptic(Haptic.TAP); onClick() }
             .animateContentSize(spring(Spring.DampingRatioLowBouncy, Spring.StiffnessMediumLow))

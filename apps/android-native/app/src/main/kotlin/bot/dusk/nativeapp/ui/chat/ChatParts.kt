@@ -4,18 +4,21 @@ import bot.dusk.nativeapp.ui.avatar.RoomAvatar
 import bot.dusk.nativeapp.ui.common.MenuAction
 import bot.dusk.nativeapp.ui.common.GlassDropdown
 import bot.dusk.nativeapp.data.Preset
+import bot.dusk.nativeapp.ui.theme.Surface
 import bot.dusk.nativeapp.ui.theme.glass
 import bot.dusk.nativeapp.ui.theme.BotColors
 import bot.dusk.nativeapp.ui.theme.LocalDusk
 import bot.dusk.nativeapp.ui.theme.mix
 import bot.dusk.nativeapp.ui.avatar.PixelSprite
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.animation.Crossfade
 import androidx.compose.material3.CircularProgressIndicator
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -206,16 +211,18 @@ fun ChatBar(
     newTask: () -> Unit,
     openComputer: (() -> Unit)? = null,
     shareChat: (() -> Unit)? = null,
+    scrolledUnder: () -> Boolean = { false },
 ) {
     val scheme = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
     val ground = when (preset) {
-        Preset.Tonal -> Modifier.background(scheme.surfaceContainerLow)
-        Preset.Amoled -> Modifier.glass(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp), elevated = false)
-        Preset.Ink -> Modifier.background(scheme.background)
+        Preset.Amoled -> Modifier.glass(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp), elevated = false, surface = Surface.Header, style = preset)
+        Preset.Tonal -> Modifier.glass(RectangleShape, elevated = false, surface = Surface.Header, style = preset)
+        Preset.Ink -> Modifier.glass(RectangleShape, elevated = false, surface = Surface.Header, style = preset).hairlineWhen(scrolledUnder, scheme.outlineVariant)
     }
     Row(
-        Modifier.fillMaxWidth().then(ground).statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().then(ground).statusBarsPadding()
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = if (preset == Preset.Tonal) 16.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack, modifier = Modifier.testTag("back")) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
@@ -273,5 +280,15 @@ private fun RoundFace(bot: Bot, state: WorkspaceState) {
     val ground = if (LocalDusk.current.dark) mix(tint, MaterialTheme.colorScheme.surface, 0.28f) else mix(tint, Color.White, 0.16f)
     Box(Modifier.size(44.dp).background(ground, CircleShape), contentAlignment = Alignment.Center) {
         PixelSprite(bot.body, tint, Modifier.size(26.dp), bot.mood(state))
+    }
+}
+
+/** A one-pixel line along the bottom edge that fades in while [show] is true. */
+@Composable
+private fun Modifier.hairlineWhen(show: () -> Boolean, color: Color): Modifier {
+    val alpha by animateFloatAsState(if (show()) 1f else 0f, tween(220), label = "hairline")
+    return drawWithContent {
+        drawContent()
+        if (alpha > 0f) drawLine(color.copy(alpha = color.alpha * alpha), Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f)
     }
 }

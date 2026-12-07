@@ -1,5 +1,19 @@
 package bot.dusk.nativeapp.ui.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import bot.dusk.nativeapp.data.Preset
+import androidx.compose.ui.graphics.Color
+import bot.dusk.nativeapp.ui.theme.Surface
 import bot.dusk.nativeapp.ui.avatar.BotAvatar
 import bot.dusk.nativeapp.protocol.mentioned
 import bot.dusk.nativeapp.protocol.Bot
@@ -200,7 +214,7 @@ fun ComposerBar(
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AnimatedVisibility(state.picker, enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(), exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp)).padding(10.dp).testTag(ComposerTags.PICKER),
+                Modifier.fillMaxWidth().glass(RoundedCornerShape(32.dp), surface = Surface.Overlay, style = LocalDusk.current.chat).padding(10.dp).testTag(ComposerTags.PICKER),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PickerOption(Icons.Rounded.PhotoLibrary, "Photos", "Photo picker", Cookie9, Modifier.weight(1f)) { state.picker = false; onPhotos() }
@@ -211,7 +225,7 @@ fun ComposerBar(
         val context = state.editing?.let { "Editing your message" to Icons.Rounded.Edit }
             ?: state.replyTo?.let { "Replying to: " + preview(it).removePrefix("You: ") to Icons.Rounded.Reply }
         if (context != null) Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), elevated = false).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), elevated = false, style = LocalDusk.current.chat).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(context.second, null, Modifier.size(18.dp), tint = scheme.primary)
@@ -226,20 +240,28 @@ fun ComposerBar(
         }
         Row(verticalAlignment = Alignment.Bottom) {
             val plusLabel = if (state.picker) "Close attachments" else "Add attachment"
-            val plusShape = if (state.picker) RoundedCornerShape(20.dp) else CircleShape
+            val still = LocalDusk.current.reducedMotion
+            val open = animateFloatAsState(if (state.picker) 1f else 0f, if (still) snap() else spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "plus")
+            val corner by animateDpAsState(if (state.picker) 20.dp else 28.dp, if (still) snap() else spring(stiffness = Spring.StiffnessMedium), label = "plusShape")
+            val plusShape = RoundedCornerShape(corner)
             Box(
                 Modifier.size(56.dp).focusProperties { canFocus = false }
-                    .let { if (state.picker) it.clip(plusShape).background(scheme.primary) else it.glass(plusShape) }
+                    .glass(plusShape, style = LocalDusk.current.chat)
+                    .drawBehind { drawRect(scheme.primary.copy(alpha = open.value)) }
                     .clickable(enabled = enabled && state.editing == null, role = Role.Button, onClickLabel = plusLabel) { haptic(Haptic.TAP); state.picker = !state.picker }
                     .semantics { contentDescription = plusLabel }
                     .testTag(ComposerTags.PLUS),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(if (state.picker) Icons.Rounded.Close else Icons.Rounded.Add, null, tint = if (state.picker) scheme.onPrimary else scheme.onSurface)
+                Icon(
+                    Icons.Rounded.Add, null,
+                    Modifier.graphicsLayer { rotationZ = 45f * open.value },
+                    tint = lerp(scheme.onSurface, scheme.onPrimary, open.value),
+                )
             }
             Spacer(Modifier.width(8.dp))
             Row(
-                Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp)).padding(start = 20.dp, end = 4.dp),
+                Modifier.weight(1f).heightIn(min = 56.dp).glass(RoundedCornerShape(28.dp), style = LocalDusk.current.chat).padding(start = 20.dp, end = 4.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Box(Modifier.weight(1f).align(Alignment.CenterVertically).padding(vertical = 14.dp)) {
@@ -256,9 +278,14 @@ fun ComposerBar(
                 }
                 if (onVoice != null && state.text.text.isEmpty() && !working) SmallIcon(Icons.Rounded.Mic, "Dictate", Modifier.padding(bottom = 8.dp).focusProperties { canFocus = false }, onVoice)
                 val showStop = working && !state.canSend
+                val lit = showStop || state.canSend
+                val sendGround by animateColorAsState(
+                    if (lit) scheme.primary else if (LocalDusk.current.chat == Preset.Ink) Color.Transparent else scheme.surfaceContainerHighest,
+                    tween(180), label = "send",
+                )
                 Box(
                     Modifier.padding(vertical = 4.dp).size(width = 52.dp, height = 48.dp).focusProperties { canFocus = false }.clip(CircleShape)
-                        .background(if (showStop || state.canSend) scheme.primary else scheme.surfaceContainerHighest)
+                        .background(sendGround)
                         .clickable(enabled = enabled && (showStop || state.canSend), role = Role.Button) {
                             if (showStop) { haptic(Haptic.TAP); onStop() } else { haptic(Haptic.CONFIRM); onSend() }
                         }
@@ -266,10 +293,9 @@ fun ComposerBar(
                         .testTag(if (showStop) ComposerTags.STOP else ComposerTags.SEND),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        if (showStop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null,
-                        tint = if (showStop || state.canSend) scheme.onPrimary else scheme.onSurfaceVariant,
-                    )
+                    Crossfade(showStop, animationSpec = tween(160), label = "sendIcon") { stop ->
+                        Icon(if (stop) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward, null, tint = if (lit) scheme.onPrimary else scheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -495,7 +521,7 @@ private fun MentionChips(bots: List<Bot>, onPick: (Bot) -> Unit) {
     ) {
         items(bots, key = { it.id }) { bot ->
             Row(
-                Modifier.clip(CircleShape).glass(CircleShape).clickable(role = Role.Button) { haptic(Haptic.TAP); onPick(bot) }
+                Modifier.clip(CircleShape).glass(CircleShape, style = LocalDusk.current.chat).clickable(role = Role.Button) { haptic(Haptic.TAP); onPick(bot) }
                     .padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp).testTag("mention.${bot.name}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

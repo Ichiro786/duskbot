@@ -54,6 +54,7 @@ import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -211,7 +212,7 @@ fun HomeScreen(
             }
         }
         if (home.selecting) SelectionBar(ws, state, home, Modifier.align(Alignment.BottomCenter))
-        else SearchBar(if (preset == Preset.Ink) "Search" else "Search chats and messages", openSearch, Modifier.align(Alignment.BottomCenter))
+        else SearchBar(preset, openSearch, Modifier.align(Alignment.BottomCenter))
     }
     home.newRoom?.let { chosen ->
         NewRoomSheet(ws, state.bots.filter { !it.hidden }, chosen, onDismiss = { home.newRoom = null }) { room ->
@@ -280,16 +281,33 @@ fun RoomMenu(room: Room, expanded: Boolean, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * The floating search bar, frosted over the list as it scrolls under: AMOLED Pixel's dark glass pill, Tonal Expressive's
+ * taller tinted pill with its icon in a tonal well, Quiet Ink's slimmer outlined one.
+ */
 @Composable
-private fun SearchBar(label: String, onClick: () -> Unit, modifier: Modifier) {
+private fun SearchBar(style: Preset, onClick: () -> Unit, modifier: Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
+    val height = when (style) { Preset.Tonal -> 64.dp; Preset.Ink -> 52.dp; Preset.Amoled -> 60.dp }
+    val shape = RoundedCornerShape(height / 2)
     Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(60.dp).glass(RoundedCornerShape(30.dp)).clickable(onClick = onClick).padding(horizontal = 20.dp).testTag("home.search"),
+            Modifier.fillMaxWidth().height(height).pressScale(press, 0.98f).glass(shape, elevated = style != Preset.Ink, style = style)
+                .clickable(press, LocalIndication.current, role = Role.Button, onClick = onClick)
+                .padding(start = if (style == Preset.Tonal) 10.dp else 20.dp, end = 20.dp)
+                .testTag("home.search"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (style == Preset.Tonal) Box(Modifier.size(44.dp).background(scheme.secondaryContainer.copy(alpha = 0.72f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Search, null, tint = scheme.onSecondaryContainer)
+            } else Icon(Icons.Rounded.Search, null, Modifier.size(if (style == Preset.Ink) 20.dp else 24.dp), tint = scheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (style == Preset.Ink) "Search" else "Search chats and messages",
+                style = if (style == Preset.Ink) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurfaceVariant, maxLines = 1,
+            )
         }
     }
 }

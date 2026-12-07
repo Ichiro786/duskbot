@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.common
 
+import bot.dusk.nativeapp.ui.theme.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -151,7 +152,7 @@ fun MenuLayer(menus: Menus) {
                             scaleY = 0.72f + 0.28f * p
                             transformOrigin = origin
                         }
-                        .glass(RoundedCornerShape(28.dp))
+                        .glass(RoundedCornerShape(28.dp), surface = Surface.Overlay)
                         .pointerInput(Unit) { detectTapGestures {} }
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 8.dp)

@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.common
 
+import bot.dusk.nativeapp.ui.theme.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -82,7 +83,7 @@ fun GlassSheet(onDismiss: () -> Unit, tag: String = "sheet", content: @Composabl
                 .heightIn(max = maxHeight)
                 .onSizeChanged { height = it.height.coerceAtLeast(1) }
                 .offset { IntOffset(0, ((1f - shown.value) * (height + 40f) + drag).roundToInt()) }
-                .glass(RoundedCornerShape(32.dp))
+                .glass(RoundedCornerShape(32.dp), surface = Surface.Overlay)
                 .draggable(
                     rememberDraggableState { delta -> drag = (drag + delta).coerceAtLeast(0f) },
                     Orientation.Vertical,

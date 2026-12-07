@@ -1,5 +1,8 @@
 package bot.dusk.nativeapp.ui.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import bot.dusk.nativeapp.ui.avatar.RoomAvatar
@@ -261,12 +264,15 @@ private fun Segment(top: Boolean, bottom: Boolean, modifier: Modifier = Modifier
     val dusk = LocalDusk.current
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(topStart = if (top) 26.dp else 6.dp, topEnd = if (top) 26.dp else 6.dp, bottomStart = if (bottom) 26.dp else 6.dp, bottomEnd = if (bottom) 26.dp else 6.dp)
-    val ground = when {
-        picked -> scheme.secondaryContainer
-        dusk.dark -> scheme.surfaceContainerHigh
-        else -> scheme.surfaceContainerLowest
-    }
-    Box(modifier.fillMaxWidth().clip(shape).background(ground)) { content() }
+    val ground = animateColorAsState(
+        when {
+            picked -> scheme.secondaryContainer
+            dusk.dark -> scheme.surfaceContainerHigh
+            else -> scheme.surfaceContainerLowest
+        },
+        tween(200), label = "segment",
+    )
+    Box(modifier.fillMaxWidth().clip(shape).drawBehind { drawRect(ground.value) }) { content() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

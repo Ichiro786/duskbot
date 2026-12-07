@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.theme.LocalDusk
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -68,7 +69,7 @@ internal fun modelLabel(selection: ModelSelection?, instances: List<Instance>? =
 fun ModelChip(selection: ModelSelection?, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val haptic = rememberHaptic()
     Row(
-        modifier.clip(CircleShape).glass(CircleShape, elevated = false)
+        modifier.clip(CircleShape).glass(CircleShape, elevated = false, style = LocalDusk.current.chat)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Change model") { haptic(Haptic.TAP); onClick() }
             .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
             .testTag("composer.model"),

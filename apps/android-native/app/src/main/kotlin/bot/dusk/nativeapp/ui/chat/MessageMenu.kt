@@ -1,5 +1,6 @@
 package bot.dusk.nativeapp.ui.chat
 
+import bot.dusk.nativeapp.ui.theme.Surface
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -238,7 +239,7 @@ private fun ReactionBar(mine: Set<String>, appear: Float, modifier: Modifier, on
     val scheme = MaterialTheme.colorScheme
     val still = LocalDusk.current.reducedMotion
     Row(
-        modifier.glass(CircleShape).padding(horizontal = 6.dp, vertical = 4.dp).testTag("menu.reactions"),
+        modifier.glass(CircleShape, surface = Surface.Overlay, style = LocalDusk.current.chat).padding(horizontal = 6.dp, vertical = 4.dp).testTag("menu.reactions"),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Reaction.ALL.forEachIndexed { index, emoji ->
@@ -264,7 +265,7 @@ private fun ReactionBar(mine: Set<String>, appear: Float, modifier: Modifier, on
 private fun ActionCard(groups: List<List<MenuItem>>, appear: Float, modifier: Modifier, onPick: (MenuItem) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        modifier.width(252.dp).glass(RoundedCornerShape(26.dp)).verticalScroll(rememberScrollState()).padding(vertical = 6.dp).testTag("menu.actions"),
+        modifier.width(252.dp).glass(RoundedCornerShape(26.dp), surface = Surface.Overlay, style = LocalDusk.current.chat).verticalScroll(rememberScrollState()).padding(vertical = 6.dp).testTag("menu.actions"),
     ) {
         groups.filter { it.isNotEmpty() }.forEachIndexed { g, group ->
             if (g > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp, horizontal = 14.dp), color = scheme.onSurface.copy(alpha = 0.08f))
@@ -402,7 +403,7 @@ fun SelectTextPage(text: String, onClose: () -> Unit) {
 fun PinnedBar(text: String, onOpen: () -> Unit, onUnpin: (() -> Unit)?) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).glass(RoundedCornerShape(22.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).glass(RoundedCornerShape(22.dp), style = LocalDusk.current.chat)
             .clickable(role = Role.Button, onClickLabel = "Go to the pinned message", onClick = onOpen)
             .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
             .testTag("chat.pinned"),
