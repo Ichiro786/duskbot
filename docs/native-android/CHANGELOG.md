@@ -1,5 +1,29 @@
 # dusk native for Android: changes
 
+## 0.4.3
+
+### Glass and surfaces
+
+- Glass is now drawn from one set of tokens per style and per surface (floating bars, headers, sheets and menus), so
+  AMOLED Pixel, Tonal Expressive and Quiet Ink each keep their own character in every combination of theme, home
+  layout and conversation style.
+- The home search bar is translucent in every style. In Tonal it was an opaque grey block; in dark modes it is now a
+  black-tinted glass with real blur that lets the list show through, with a hairline edge. Each home style has its own
+  height, icon and shadow.
+- Tonal and Ink conversations get a frosted header once messages scroll under it: Tonal fades out at a soft edge, Ink
+  adds a hairline. Pixel keeps its rounded frosted header.
+- The composer, model chip, reaction bar, message menu and pinned bar follow the conversation style rather than the
+  app theme. The + button morphs its shape and colour when the attachment picker opens; the send button fades between
+  its states.
+
+### Motion
+
+- A streaming reply no longer re-parses its whole Markdown every frame: finished blocks are kept and only the open
+  block is parsed again.
+- A new message no longer makes the list slip when you are at the bottom; it stays pinned.
+- Bubbles no longer measure their position every frame; it is read only when you hold a message.
+- Press feedback and selection colours animate without recomposing the screen.
+
 ## 0.4.2
 
 ### Chat
