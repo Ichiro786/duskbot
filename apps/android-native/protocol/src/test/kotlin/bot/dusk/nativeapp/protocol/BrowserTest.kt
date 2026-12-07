@@ -1,8 +1,5 @@
 package bot.dusk.nativeapp.protocol
 
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import java.util.Base64
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +7,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 
 class BrowserTest {
     @Test fun namedEventsKeepTheirName() {
@@ -96,5 +99,17 @@ class BrowserTest {
         assertEquals(TypedEdit(1, "", false), typedEdit(" pixel", " pixe", s))
         assertEquals(TypedEdit(1, "", true), typedEdit(s, "", s), "deleting the sentinel erases one key on the page and starts over")
         assertEquals(TypedEdit(0, "go\n", true), typedEdit(s, " go\n", s))
+    }
+
+    @Test fun aRequestIsDescribedWithoutWhatWasTyped() {
+        val typed = BrowserInput.text("hunter2 secret").single()
+        assertEquals("text of 14", BrowserInput.describe(typed))
+        assertEquals("keyDown Enter", BrowserInput.describe(BrowserInput.key(BrowserInput.Key.Enter).first()))
+        assertEquals("mousePressed at 542,939", BrowserInput.describe(BrowserInput.mouse("mousePressed", 542.5f, 939.2f)))
+        val batch = buildJsonObject { put("type", "input_batch"); put("events", JsonArray(listOf(typed) + BrowserInput.key(BrowserInput.Key.Enter))) }
+        val said = BrowserInput.describe(batch)
+        assertEquals("batch of 3: text of 14, keyDown Enter, keyUp Enter", said)
+        assertFalse("hunter2" in said)
+        assertEquals("navigate", BrowserInput.describe(BrowserInput.navigate("https://example.com/?token=abc")))
     }
 }

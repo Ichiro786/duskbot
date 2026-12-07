@@ -130,6 +130,17 @@ object BrowserInput {
         put("type", "dialog"); put("accept", accept); if (promptText != null) put("promptText", promptText.take(CHAR_LIMIT))
     }
 
+    /** A one-line account of a request for a debug log. Security: it names keys and counts typed characters but never carries what was typed. */
+    fun describe(request: JsonElement): String {
+        val o = request as? JsonObject ?: return "?"
+        return when (o.str("type")) {
+            "input_batch" -> (o["events"] as? JsonArray).orEmpty().let { events -> "batch of ${events.size}: " + events.joinToString(", ") { describe(it) } }
+            "input_keyboard" -> if (o.str("eventType") == "char") "text of ${o.str("text").orEmpty().length}" else "${o.str("eventType")} ${o.str("key")}"
+            "input_mouse" -> "${o.str("eventType")} at ${o.str("x")?.toDoubleOrNull()?.toInt()},${o.str("y")?.toDoubleOrNull()?.toInt()}"
+            else -> o.str("type") ?: "?"
+        }
+    }
+
     private fun movement(o: JsonObject) = o.str("type") == "input_mouse" && (o.str("eventType") == "mouseMoved" || o.str("eventType") == "mouseWheel")
     fun batchable(o: JsonObject) = o.str("type") == "input_mouse" || o.str("type") == "input_keyboard"
 

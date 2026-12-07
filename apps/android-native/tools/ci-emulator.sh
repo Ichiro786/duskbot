@@ -50,6 +50,8 @@ adb logcat -d > "$out/logcat.txt" || true
   adb shell dumpsys input_method | grep -iE "inputshown|curMethodId|showRequested|curFocusedWindow" | head -20
   echo "== focus"
   adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -5
+  echo "== browser requests the app sent (debug build)"
+  grep -F "bot.dusk.browser" "$out/logcat.txt" | tail -80
   echo "== app and test log"
   grep -E "AndroidRuntime|TestRunner|bot\.dusk|InputMethod|ImeTracker" "$out/logcat.txt" | tail -120
 } > "$out/diagnostics.txt" 2>&1

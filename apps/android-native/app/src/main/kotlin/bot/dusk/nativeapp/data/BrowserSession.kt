@@ -1,6 +1,8 @@
 package bot.dusk.nativeapp.data
 
 import android.graphics.BitmapFactory
+import android.util.Log
+import bot.dusk.nativeapp.BuildConfig
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import bot.dusk.nativeapp.protocol.BrowserDialog
@@ -273,6 +275,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
     fun input(body: JsonObject): Boolean {
         if (viewerId == null) return false
         if (_view.value.controller != Controller.You && body.str("type") !in setOf("dialog", "restart")) {
+            if (BuildConfig.DEBUG) Log.i(LOG_TAG, "held back ${BrowserInput.describe(body)}: ${_view.value.controller}")
             _notices.tryEmit(if (_view.value.controller == Controller.AnotherViewer) "Someone else is using this browser" else "Take control to use the page")
             return false
         }
@@ -292,8 +295,11 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
                 val client = workspace.client ?: break
                 try {
                     val reply = client.browserAction(botId, id, next)
-                    reply?.str("notice")?.takeIf { it.isNotEmpty() }?.let { _notices.tryEmit(it) }
+                    val notice = reply?.str("notice")?.takeIf { it.isNotEmpty() }
+                    if (BuildConfig.DEBUG) Log.i(LOG_TAG, "sent ${BrowserInput.describe(next)}${notice?.let { ": $it" }.orEmpty()}")
+                    notice?.let { _notices.tryEmit(it) }
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    if (BuildConfig.DEBUG) Log.i(LOG_TAG, "refused ${BrowserInput.describe(next)}: ${e.javaClass.simpleName} ${(e as? HttpError)?.status ?: ""}")
                     _notices.tryEmit(reason(e))
                     synchronized(queue) { queue.clear() }
                     break
@@ -309,5 +315,6 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
 
     companion object {
         const val SILENCE_MS = 25_000L
+        private const val LOG_TAG = "bot.dusk.browser"
     }
 }
