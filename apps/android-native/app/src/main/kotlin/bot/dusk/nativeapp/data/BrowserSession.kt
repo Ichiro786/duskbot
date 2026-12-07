@@ -178,7 +178,7 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
     private class Ended(val retryable: Boolean, val reason: String?, val asleep: Boolean = false, val heard: Boolean = false)
 
     private suspend fun listen(): Ended {
-        val client = workspace.client ?: return Ended(true, "${workspace.saved.place.label} isn't connected")
+        val client = workspace.client ?: return Ended(true, "${workspace.saved.shown} isn't connected")
         withTimeoutOrNull(1_500) { panel.filterNotNull().first() }
         val (width, height) = wanted()
         _view.update { if (it.frame == null) it.copy(page = width to height) else it }

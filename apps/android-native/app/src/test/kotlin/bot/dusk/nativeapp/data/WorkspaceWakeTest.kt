@@ -45,6 +45,8 @@ private class FakeCloud {
     val taken = Collections.synchronizedMap(linkedMapOf<String, String>())
     val posts = Collections.synchronizedList(mutableListOf<String>())
     val loseFirstAnswer = Collections.synchronizedSet(mutableSetOf<String>())
+    /** The provider paused the machine itself: its own page answers everything, a POST too, and nothing here wakes it. */
+    val providerPaused = AtomicBoolean(false)
     private val closing = CountDownLatch(1)
     private val pool = Executors.newCachedThreadPool()
     private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
@@ -98,6 +100,7 @@ private class FakeCloud {
         requests.incrementAndGet()
         val json = "Content-Type" to "application/json"
         when {
+            providerPaused.get() -> out.answer(503, "Sandbox offline: it is paused, and only a sandbox that paused itself for being idle wakes on a visit.", "Content-Type" to "text/plain")
             x.headers["authorization"] != "Bearer test-token" -> out.answer(401, "{\"error\":\"unauthorized\"}", json)
             !awake.get() && x.method == "POST" && x.headers["x-dusk-background"] != "1" -> {
                 wakes.incrementAndGet()
@@ -156,8 +159,21 @@ class WorkspaceWakeTest {
         "test-token",
     )
 
-    private fun workspace(store: PlaceStore, foreground: Boolean, wakeOnOpen: AtomicBoolean = AtomicBoolean(true)) =
-        Workspace(scope, place(), store, wakeOnOpen = { wakeOnOpen.get() }, foreground = { foreground }) {}
+    private fun workspace(store: PlaceStore, foreground: Boolean, wakeOnOpen: AtomicBoolean = AtomicBoolean(true), account: CloudAccount? = null, saved: SavedPlace = place()) =
+        Workspace(scope, saved, store, wakeOnOpen = { wakeOnOpen.get() }, foreground = { foreground }, account = account) {}
+
+    /** The account service's wake: it resumes the machine the provider paused, as the control plane does. */
+    private class FakeAccount(private val cloud: FakeCloud, private val asleep: Boolean = false) : CloudAccount {
+        val asked = Collections.synchronizedList(mutableListOf<Boolean>())
+        override fun owns() = true
+        override fun sleeping() = asleep
+        override suspend fun wake(paused: Boolean): Boolean {
+            asked += paused
+            cloud.providerPaused.set(false)
+            cloud.awake.set(true)
+            return true
+        }
+    }
 
     /** Fails if the workspace ever says it is live before the event stream has answered. */
     private fun watchOnline(ws: Workspace) = scope.launch(Dispatchers.Unconfined) {
@@ -221,6 +237,27 @@ class WorkspaceWakeTest {
         ws.nudge(networkChanged = false)
         ws.until("online") { it.link is Link.Online }
         assertEquals(1, cloud.wakes.get())
+        ws.stop()
+    }
+
+    @Test fun aMachineTheProviderPausedWakesThroughTheAccount() = runBlocking<Unit> {
+        cloud.providerPaused.set(true)
+        val account = FakeAccount(cloud)
+        val ws = workspace(MemoryStore(), foreground = true, account = account)
+        watchOnline(ws)
+        ws.start()
+        ws.until("online") { it.link is Link.Online }
+        assertEquals("the account was told the provider's page answered", listOf(true), account.asked.toList())
+        assertEquals("the edge never woke it", 0, cloud.wakes.get())
+        ws.stop()
+    }
+
+    @Test fun aCloudTheAccountSaysSleepsShowsAsleepWhenNoRouteAnswers() = runBlocking<Unit> {
+        val dead = java.net.ServerSocket(0, 0, InetAddress.getByName("127.0.0.1")).use { "http://127.0.0.1:${it.localPort}" }
+        val saved = SavedPlace(Place(id = "p", environmentId = "e", label = "Cloud", kind = "cloud", transport = "https", origin = dead, addedAt = 0), "test-token")
+        val ws = workspace(MemoryStore(), foreground = false, account = FakeAccount(cloud, asleep = true), saved = saved)
+        ws.start()
+        ws.until("asleep") { it.link == Link.Asleep }
         ws.stop()
     }
 }

@@ -364,7 +364,7 @@ private fun Conversation(
                 LocalDusk.current.chat, state, bot, roomName, memberBots, onBack, if (bot != null) openProfile else { { roomOpen = true } },
                 openTasks = { tasksOpen = true }, newTask = { bot?.let { ws.newTask(it.id) } }, openComputer = openComputer,
             )
-            ConnectionBanner(state.link, ws.saved.place.label, ws::retry, ws::wake)
+            ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake)
             AnimatedVisibility(pinnedId != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 PinnedBar(
                     pinned?.let { splitAttachments(it.text).text } ?: "Pinned message",

@@ -105,44 +105,16 @@ fun TonalHeader(
     link: Link,
     places: List<Pair<String, String>>,
     active: String,
+    photo: androidx.compose.ui.graphics.ImageBitmap?,
     switchTo: (String) -> Unit,
     addPlace: () -> Unit,
     openSettings: () -> Unit,
     createBot: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    var menu by remember { mutableStateOf(false) }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundAction(Icons.Rounded.Settings, "Settings", openSettings, Modifier.testTag("home.settings"))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Row(
-                    Modifier.clip(CircleShape).background(scheme.surfaceContainerHighest).clickable(role = Role.Button, onClickLabel = "Switch workspace") { menu = true }
-                        .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp).widthIn(max = 220.dp).testTag("home.place"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val dot = link.dot()
-                    Box(Modifier.size(8.dp).background(dot, CircleShape))
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                }
-                PlaceMenu(menu, places, active, switchTo, addPlace) { menu = false }
-            }
-            RoundAction(Icons.Rounded.Add, "New bot", createBot, Modifier.testTag("home.newBot"))
-        }
+        HomeTopRow(HeaderLook.Tonal, label, link, places, active, photo, Icons.Rounded.Settings, switchTo, addPlace, openSettings, createBot)
         Text("Chats", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 18.dp, bottom = 6.dp))
     }
-}
-
-@Composable
-private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val haptic = rememberHaptic()
-    Box(
-        modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.Button, onClickLabel = label) { haptic(Haptic.TAP); onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface) }
 }
 
 fun LazyListScope.tonalHome(

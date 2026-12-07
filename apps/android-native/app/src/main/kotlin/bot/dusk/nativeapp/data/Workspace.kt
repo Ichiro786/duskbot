@@ -103,12 +103,25 @@ data class Notice(val title: String, val body: String, val botId: String?, val t
  * asleep is woken only for the person: when they send, tap to wake, or open the app with [wakeOnOpen]; otherwise it
  * stays asleep and nothing asks it anything until one of those happens.
  */
+/** The signed-in dusk account, when it owns this place's Cloud: it can start the machine from the control plane. */
+interface CloudAccount {
+    /** Whether this place is a Cloud the account owns; cheap, from what the account last said. */
+    fun owns(): Boolean
+
+    /** Whether the account last said this Cloud sleeps. */
+    fun sleeping(): Boolean
+
+    /** Asks the account service to wake it; `paused`: the provider's own pause page answered. False when it could not ask. */
+    suspend fun wake(paused: Boolean): Boolean
+}
+
 class Workspace(
     private val scope: CoroutineScope,
     initial: SavedPlace,
     private val store: PlaceStore? = null,
     private val wakeOnOpen: () -> Boolean = { true },
     private val foreground: () -> Boolean = { true },
+    private val account: CloudAccount? = null,
     private val remember: suspend (SavedPlace) -> Unit,
 ) {
     var saved: SavedPlace = initial
@@ -147,6 +160,9 @@ class Workspace(
     }
 
     fun retry() { retryNow.trySend(Unit) }
+
+    /** What the person calls it on this phone; nothing is sent to the workspace. */
+    fun renamed(name: String?) { saved = saved.copy(name = name) }
 
     /** The person asked for the workspace: a sleeping Cloud starts now. */
     fun wake() {
@@ -260,8 +276,12 @@ class Workspace(
     private suspend fun open(extra: List<Route>): Connected? {
         val connector = Connector(saved.place, saved.token, saved.relay)
         val first = try { return connector.connect(extra) } catch (e: CancellationException) { throw e } catch (e: Exception) { e }
+        val owned = account?.owns() == true
         when (val power = first.power) {
-            null -> throw first
+            null -> when {
+                !owned || (first is HttpError && first.status < 500) -> throw first
+                !wanted() -> if (account?.sleeping() == true) { asleep(); return null } else throw first
+            }
             Power.Gone -> gone()
             is Power.Limited -> { limited(power.retryAfterMs); return null }
             Power.Asleep -> if (!wanted()) { asleep(); return null }
@@ -269,7 +289,7 @@ class Workspace(
         }
         val outcome = CloudWake.untilReady(
             open = { connector.connect(extra) },
-            wake = { connector.wake(extra) },
+            wake = { wakeEverywhere(connector, extra, owned) },
             stage = { stage -> _state.update { it.copy(link = Link.Waking(stage)) } },
         )
         return when (outcome) {
@@ -277,6 +297,23 @@ class Workspace(
             is WakeOutcome.Limited -> { limited(outcome.retryAfterMs); null }
             WakeOutcome.Gone -> gone()
             is WakeOutcome.Failed -> throw outcome.reason
+        }
+    }
+
+    /**
+     * The edge wakes a home for a credentialed request; the account service wakes the account's own Cloud from its control
+     * plane, whichever route the phone can reach. A Cloud the account owns is asked both ways, so a route that cannot reach
+     * the edge (only the relay, a dead tunnel) still wakes it; either one alone is enough.
+     */
+    private suspend fun wakeEverywhere(connector: Connector, extra: List<Route>, owned: Boolean) {
+        val paused = (connector.lastPower as? Power.Waking)?.providerPaused == true
+        val viaAccount = owned && account?.wake(paused) == true
+        try {
+            connector.wake(extra)
+        } catch (e: CancellationException) {
+            if (!viaAccount || e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+        } catch (e: Exception) {
+            if (!viaAccount || e.power != null) throw e
         }
     }
 
@@ -302,8 +339,8 @@ class Workspace(
 
     private fun describe(e: Throwable): String = when (e) {
         is HttpError -> "The workspace answered ${e.status}"
-        is java.net.UnknownHostException, is java.net.ConnectException -> "Can't reach ${saved.place.label}"
-        is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "${saved.place.label} isn't answering"
+        is java.net.UnknownHostException, is java.net.ConnectException -> "Can't reach ${saved.shown}"
+        is java.net.SocketTimeoutException, is kotlinx.coroutines.TimeoutCancellationException -> "${saved.shown} isn't answering"
         else -> e.message?.takeIf { it.length < 80 } ?: "Connection lost"
     }
 
@@ -416,7 +453,7 @@ class Workspace(
             is Frame.Runtime -> runtime(frame)
             is Frame.Notify -> {
                 val n = frame.notification
-                _notices.tryEmit(Notice(n.str("title") ?: saved.place.label, n.str("body") ?: n.str("text").orEmpty(), n.str("botId"), n.str("threadId")))
+                _notices.tryEmit(Notice(n.str("title") ?: saved.shown, n.str("body") ?: n.str("text").orEmpty(), n.str("botId"), n.str("threadId")))
             }
             is Frame.PowerOff -> poweredOff = true
             is Frame.Other -> Unit
@@ -459,7 +496,7 @@ class Workspace(
         )
     }
 
-    private fun need(): WorkspaceClient = client ?: throw IllegalStateException("${saved.place.label} isn't connected")
+    private fun need(): WorkspaceClient = client ?: throw IllegalStateException("${saved.shown} isn't connected")
 
     private fun report(e: Throwable) {
         if (e is CancellationException) throw e

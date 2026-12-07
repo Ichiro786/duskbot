@@ -11,6 +11,8 @@ import android.os.Build
 import android.provider.Settings.Global
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import bot.dusk.nativeapp.data.AccountState
+import bot.dusk.nativeapp.data.Accounts
 import bot.dusk.nativeapp.data.Appearance
 import bot.dusk.nativeapp.data.SavedPlace
 import bot.dusk.nativeapp.data.SealedPlaceStore
@@ -18,6 +20,8 @@ import bot.dusk.nativeapp.data.Settings
 import bot.dusk.nativeapp.data.Vault
 import bot.dusk.nativeapp.data.VaultContents
 import bot.dusk.nativeapp.data.Workspace
+import bot.dusk.nativeapp.protocol.AccountClient
+import bot.dusk.nativeapp.protocol.AccountDevice
 import bot.dusk.nativeapp.protocol.Codec
 import bot.dusk.nativeapp.protocol.DeviceInfo
 import bot.dusk.nativeapp.protocol.LinkPayload
@@ -34,7 +38,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -55,6 +62,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private val _vault = MutableStateFlow<VaultContents?>(null)
     val places: StateFlow<VaultContents?> = _vault
+
+    private val accounts = Accounts(viewModelScope, vault, AccountClient(AccountClient.PRODUCTION, AccountDevice(deviceName(), BuildConfig.VERSION_NAME)))
+    val account: StateFlow<AccountState> = accounts.state
 
     private val _workspace = MutableStateFlow<Workspace?>(null)
     val workspace: StateFlow<Workspace?> = _workspace
@@ -114,6 +124,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val contents = vault.read()
             _vault.value = contents
+            accounts.restore(contents.account)
+            launch { accounts.state.map { it.clouds }.distinctUntilChanged().drop(1).collect { _workspace.value?.retry() } }
             contents.places.firstOrNull { it.place.id == contents.active }?.let(::activate)
                 ?: contents.places.firstOrNull()?.let(::activate)
         }
@@ -129,8 +141,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             store = SealedPlaceStore(getApplication(), id),
             wakeOnOpen = { _wakeOnOpen.value },
             foreground = { inFront },
+            account = accounts.cloudAccount { _workspace.value?.saved?.place?.takeIf { it.id == id } ?: saved.place },
         ) { updated ->
-            _vault.value = vault.update { v -> v.copy(places = v.places.map { if (it.place.id == updated.place.id) updated else it }) }
+            save { v -> v.copy(places = v.places.map { if (it.place.id == updated.place.id) updated else it }) }
         }
         _workspace.value = workspace
         wakeSetting = viewModelScope.launch {
@@ -139,7 +152,39 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             workspace.start()
             setting.collect { _wakeOnOpen.value = it }
         }
-        viewModelScope.launch { _vault.value = vault.update { it.copy(active = saved.place.id) } }
+        viewModelScope.launch { save { it.copy(active = saved.place.id) } }
+    }
+
+    /** A vault change; one that cannot be written is said instead of crashing the app, and the pairings stay as they were. */
+    private suspend fun save(change: (VaultContents) -> VaultContents): VaultContents? =
+        try { vault.update(change).also { _vault.value = it } } catch (e: java.io.IOException) { _problems.tryEmit("This phone couldn't save that. Try again."); null }
+
+    private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** One-line problems the app says once, in a snackbar. */
+    val problems = _problems.asSharedFlow()
+
+    fun signInEmail(email: String) = accounts.emailStart(email)
+    fun signInCode(code: String) = accounts.emailVerify(code)
+    fun signInPhoneCode(code: String) = accounts.phoneCode(code)
+    fun dismissSignIn() = accounts.dismiss()
+    fun signOut() = accounts.signOut()
+    fun refreshAccount() { viewModelScope.launch { accounts.refresh() } }
+
+    /** Opens a provider's sign-in in the browser; the deep link back ends it. */
+    fun signInWith(provider: String, open: (String) -> Unit) {
+        viewModelScope.launch {
+            val url = try { accounts.providerStart(provider) } catch (e: java.io.IOException) { _problems.tryEmit("This phone couldn't start the sign-in."); return@launch }
+            runCatching { open(url) }.onFailure { accounts.dismiss(); _problems.tryEmit("No browser could open the sign-in.") }
+        }
+    }
+
+    /** What this phone calls a workspace; blank goes back to the workspace's own name. Nothing is sent to it. */
+    fun rename(placeId: String, name: String) {
+        val clean = name.trim().take(40).ifEmpty { null }
+        viewModelScope.launch {
+            _workspace.value?.takeIf { it.saved.place.id == placeId }?.renamed(clean)
+            save { v -> v.copy(places = v.places.map { if (it.place.id == placeId) it.copy(name = clean) else it }) }
+        }
     }
 
     fun switchTo(placeId: String) {
@@ -149,6 +194,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleLink(text: String): Boolean {
+        if (text.startsWith(AccountClient.REDIRECT)) {
+            accounts.providerFinish(text)
+            return true
+        }
         Links.parseOpenLink(text)?.let { target ->
             _open.tryEmit(OpenTarget(target["bot"], target["group"], target["thread"]))
             return true
@@ -158,7 +207,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             is Scanned.Pair -> redeem(scanned.payload)
             is Scanned.Code -> if (scanned.origin != null) redeemCode(scanned.origin!!, scanned.code) else resolveCode(scanned.code)
             Scanned.Store -> _pair.value = PairState.Failed(PairFailure.StoreQr)
-            Scanned.SignIn -> _pair.value = PairState.Failed(PairFailure.SignIn)
+            is Scanned.SignIn -> if (scanned.code != null && !scanned.preview) accounts.phoneCode(scanned.code!!) else _pair.value = PairState.Failed(PairFailure.SignIn)
         }
         return true
     }
@@ -168,8 +217,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         _pair.value = PairState.Idle
     }
 
+    private fun deviceName(): String =
+        Global.getString(getApplication<Application>().contentResolver, Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}"
+
     private fun device(install: String) = DeviceInfo(
-        name = Global.getString(getApplication<Application>().contentResolver, Global.DEVICE_NAME) ?: "${Build.MANUFACTURER} ${Build.MODEL}",
+        name = deviceName(),
         app = "native-${BuildConfig.VERSION_NAME}",
         install = install,
     )
@@ -181,9 +233,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             try {
                 val contents = vault.read()
                 val saved = block(contents)
-                _vault.value = vault.update { v ->
+                save { v ->
                     val others = v.places.filterNot { it.place.environmentId == saved.place.environmentId || it.place.id == saved.place.id }
                     v.copy(places = others + saved, active = saved.place.id)
+                } ?: run {
+                    _pair.value = PairState.Idle
+                    return@launch
                 }
                 activate(saved)
                 _pair.value = PairState.Idle
@@ -233,8 +288,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             }
             runCatching { SealedPlaceStore(getApplication(), placeId).clear() }
             runCatching { settings.forgetPlace(placeId) }
-            val next = vault.update { v -> v.copy(places = v.places.filterNot { it.place.id == placeId }, active = if (v.active == placeId) null else v.active) }
-            _vault.value = next
+            val next = save { v -> v.copy(places = v.places.filterNot { it.place.id == placeId }, active = if (v.active == placeId) null else v.active) } ?: return@launch
             if (_workspace.value == null) next.places.firstOrNull()?.let(::activate)
         }
     }

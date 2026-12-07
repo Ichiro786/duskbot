@@ -120,6 +120,7 @@ fun HomeScreen(
     val workspace by model.workspace.collectAsStateWithLifecycle()
     val places by model.places.collectAsStateWithLifecycle()
     val shared by model.shared.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
     val ws = workspace ?: return Empty("No workspace", "Pair this phone with a computer or server.", Modifier.fillMaxSize()) {
         TextButton(onClick = addPlace) { Text("Pair a workspace") }
     }
@@ -130,7 +131,7 @@ fun HomeScreen(
     val home = remember(ws) { HomeControl() }
     BackHandler(enabled = home.selecting || home.reordering) { home.clear(); home.reordering = false }
     val open: (Bot) -> Unit = { bot -> openBot(bot.id) }
-    val placeList = places?.places?.map { it.place.id to it.place.label }.orEmpty()
+    val placeList = places?.places?.map { it.place.id to it.shown }.orEmpty()
     var collapsed by rememberSaveable { mutableStateOf(listOf<String>()) }
     val tonal = preset == Preset.Tonal
     val ground = if (tonal && !LocalDusk.current.dark) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
@@ -145,13 +146,13 @@ fun HomeScreen(
             ),
         ) {
             item {
-                if (tonal) TonalHeader(ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot)
+                if (tonal) TonalHeader(ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot)
                 else FlatHeader(
                     if (preset == Preset.Ink) FlatStyle.Ink else FlatStyle.Pixel,
-                    ws.saved.place.label, state.link, placeList, ws.saved.place.id, model::switchTo, addPlace, openSettings, createBot,
+                    ws.saved.shown, state.link, placeList, ws.saved.place.id, account.photo, model::switchTo, addPlace, openSettings, createBot,
                 )
             }
-            item { ConnectionBanner(state.link, ws.saved.place.label, ws::retry, ws::wake) }
+            item { ConnectionBanner(state.link, ws.saved.shown, ws::retry, ws::wake) }
             if (shared != null) item {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()

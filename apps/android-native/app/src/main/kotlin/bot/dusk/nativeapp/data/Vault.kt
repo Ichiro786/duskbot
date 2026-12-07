@@ -3,7 +3,9 @@ package bot.dusk.nativeapp.data
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import bot.dusk.nativeapp.protocol.AccountGrant
 import bot.dusk.nativeapp.protocol.Codec
+import bot.dusk.nativeapp.protocol.PendingSignIn
 import bot.dusk.nativeapp.protocol.Place
 import bot.dusk.nativeapp.protocol.RelaySecrets
 import bot.dusk.nativeapp.protocol.WireJson
@@ -20,11 +22,20 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** [name]: what the person calls this workspace on this phone; its identity and address stay the workspace's own. */
 @Serializable
-data class SavedPlace(val place: Place, val token: String, val relay: RelaySecrets? = null)
+data class SavedPlace(val place: Place, val token: String, val relay: RelaySecrets? = null, val name: String? = null) {
+    val shown: String get() = name?.trim()?.takeIf { it.isNotEmpty() } ?: place.label
+}
 
 @Serializable
-data class VaultContents(val install: String, val places: List<SavedPlace> = emptyList(), val active: String? = null)
+data class VaultContents(
+    val install: String,
+    val places: List<SavedPlace> = emptyList(),
+    val active: String? = null,
+    val account: AccountGrant? = null,
+    val pendingSignIn: PendingSignIn? = null,
+)
 
 /** Session tokens and relay private keys, sealed with an AES key that never leaves the Android Keystore. */
 class Vault(context: Context) {
@@ -57,16 +68,18 @@ class Vault(context: Context) {
         return cipher.doFinal(raw, 12, raw.size - 12)
     }
 
-    suspend fun read(): VaultContents = lock.withLock { readLocked() }
+    /** Empty when there is no vault yet, or when it cannot be opened now (the app then starts unpaired). */
+    suspend fun read(): VaultContents = lock.withLock { readLocked() ?: VaultContents(install = UUID.randomUUID().toString()) }
 
-    private suspend fun readLocked(): VaultContents = withContext(Dispatchers.IO) {
+    /** Null when a vault exists but cannot be opened, so nothing is ever written over the pairings it holds. */
+    private suspend fun readLocked(): VaultContents? = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext VaultContents(install = UUID.randomUUID().toString())
-        runCatching { WireJson.decodeFromString(VaultContents.serializer(), String(open(file.readBytes()))) }
-            .getOrElse { VaultContents(install = UUID.randomUUID().toString()) }
+        runCatching { WireJson.decodeFromString(VaultContents.serializer(), String(open(file.readBytes()))) }.getOrNull()
     }
 
+    /** Throws when the vault exists but cannot be opened: a change is never written over pairings it could not read. */
     suspend fun update(change: (VaultContents) -> VaultContents): VaultContents = lock.withLock {
-        val next = change(readLocked())
+        val next = change(readLocked() ?: throw java.io.IOException("the vault cannot be opened"))
         withContext(Dispatchers.IO) {
             val temp = File(file.parentFile, "vault.tmp")
             temp.writeBytes(seal(WireJson.encodeToString(VaultContents.serializer(), next).toByteArray()))

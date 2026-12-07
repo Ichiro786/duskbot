@@ -150,7 +150,7 @@ fun ProfileScreen(model: AppModel, botId: String, onBack: () -> Unit, openRoutin
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDusk.current.dark
     val wash = if (dark) mix(tint, scheme.background, 0.26f) else mix(tint, Color.White, 0.30f)
-    val place = ws.saved.place.label
+    val place = ws.saved.shown
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("profile")) {
         Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(wash, scheme.background)))) {
         GlassTopBar("", onBack) {

@@ -77,7 +77,7 @@ fun SearchScreen(model: AppModel, onBack: () -> Unit, open: (SearchHit) -> Unit)
         delay(280)
         results = Results.Searching
         results = try {
-            val client = ws.client ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")
+            val client = ws.client ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
             Results.Found(q, client.search(q))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

@@ -47,6 +47,8 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +99,7 @@ import bot.dusk.nativeapp.ui.avatar.BotAvatar
 import bot.dusk.nativeapp.ui.common.Empty
 import bot.dusk.nativeapp.ui.common.GlassTopBar
 import bot.dusk.nativeapp.ui.common.Loading
+import bot.dusk.nativeapp.ui.common.DialogField
 import bot.dusk.nativeapp.ui.common.SectionLabel
 import bot.dusk.nativeapp.ui.common.SettingRow
 import bot.dusk.nativeapp.ui.common.whenText
@@ -116,11 +119,19 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit, open: (String) -> Unit) 
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().testTag("settings")) {
         GlassTopBar("Settings", onBack)
+        val account by model.account.collectAsStateWithLifecycle()
+        val profile = account.profile
+        SettingRow(
+            profile?.name ?: profile?.email ?: "Sign in to dusk",
+            if (profile != null) profile.email.takeIf { profile.name != null } ?: "Your dusk account" else "Your photo, and waking your Cloud from anywhere",
+            Icons.Rounded.AccountCircle,
+            onClick = { open(Routes.ACCOUNT) },
+        )
         SettingRow("Appearance", appearance?.let { "${it.theme.label} · ${it.mode.label}" }, Icons.Rounded.Palette, onClick = { open(Routes.APPEARANCE) })
-        SettingRow("Workspaces", workspace?.saved?.place?.label?.let { "Using $it · ${places?.places?.size ?: 0} paired" }, Icons.Rounded.Computer, onClick = { open(Routes.PLACES) })
+        SettingRow("Workspaces", workspace?.saved?.shown?.let { "Using $it · ${places?.places?.size ?: 0} paired" }, Icons.Rounded.Computer, onClick = { open(Routes.PLACES) })
         if (workspace != null) {
             SettingRow("Routines", "Scheduled work your bots do", Icons.Rounded.Schedule, onClick = { open(Routes.routines()) })
-            SettingRow("Paired phones", "Phones that can reach ${workspace?.saved?.place?.label}", Icons.Rounded.PhoneAndroid, onClick = { open(Routes.PHONES) })
+            SettingRow("Paired phones", "Phones that can reach ${workspace?.saved?.shown}", Icons.Rounded.PhoneAndroid, onClick = { open(Routes.PHONES) })
         }
         SettingRow(
             "Notifications",
@@ -147,6 +158,7 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
     val places by model.places.collectAsStateWithLifecycle()
     val workspace by model.workspace.collectAsStateWithLifecycle()
     var forgetting by remember { mutableStateOf<String?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     val list = places?.places.orEmpty()
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("places")) {
         GlassTopBar("Workspaces", onBack)
@@ -165,22 +177,40 @@ fun PlacesScreen(model: AppModel, onBack: () -> Unit, addPlace: () -> Unit) {
                 val place = saved.place
                 val active = workspace?.saved?.place?.id == place.id
                 SettingRow(
-                    place.label,
+                    saved.shown,
                     listOfNotNull(
                         if (active) "In use" else null,
+                        saved.name?.let { "${place.label} on the workspace" },
                         when (place.transport) { "relay" -> "Through the dusk relay"; "companion" -> "On your network"; else -> place.origin?.removePrefix("https://") },
                         "paired ${whenText(place.addedAt)}",
                     ).joinToString(" · "),
                     Icons.Rounded.Computer,
                     onClick = { model.switchTo(place.id) },
-                    trailing = { TextButton(onClick = { forgetting = place.id }) { Text("Forget") } },
+                    trailing = {
+                        IconButton(onClick = { renaming = place.id }, Modifier.testTag("places.rename.${place.id}")) { Icon(Icons.Rounded.Edit, "Rename ${saved.shown}") }
+                        TextButton(onClick = { forgetting = place.id }) { Text("Forget") }
+                    },
                 )
             }
         }
         Button(onClick = addPlace, modifier = Modifier.fillMaxWidth().padding(20.dp)) { Text("Pair another workspace") }
     }
+    renaming?.let { id ->
+        val saved = list.firstOrNull { it.place.id == id } ?: return@let
+        var text by remember(id) { mutableStateOf(saved.name ?: saved.place.label) }
+        GlassDialog(
+            "Name on this phone",
+            onDismiss = { renaming = null },
+            confirm = DialogAction("Save", "places.rename.save") { model.rename(id, text); renaming = null },
+            dismiss = DialogAction("Use ${saved.place.label}") { model.rename(id, ""); renaming = null },
+            tag = "places.rename",
+        ) {
+            Text("Only this phone sees it. The workspace keeps its own name and address.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DialogField(text, { text = it.take(40) }, saved.place.label, Modifier.testTag("places.rename.field"), onDone = { model.rename(id, text); renaming = null })
+        }
+    }
     forgetting?.let { id ->
-        val label = list.firstOrNull { it.place.id == id }?.place?.label ?: "this workspace"
+        val label = list.firstOrNull { it.place.id == id }?.shown ?: "this workspace"
         GlassDialog(
             "Forget $label?",
             "This phone stops reaching $label and removes itself from its paired phones when it can. Its kept chats and unsent messages are erased. Pair again to come back.",
@@ -215,7 +245,7 @@ fun RoutinesScreen(model: AppModel, botId: String?, onBack: () -> Unit) {
     var routines by remember { mutableStateOf<Load<List<Routine>>>(Load.Loading) }
     LaunchedEffect(reload, ws.client) {
         routines = try {
-            Load.Ready((ws.client ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")).routines().filter { botId == null || it.botId == botId })
+            Load.Ready((ws.client ?: throw IllegalStateException("${ws.saved.shown} isn't connected")).routines().filter { botId == null || it.botId == botId })
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Load.Failed(reason(e, "Routines")) }
     }
     val bot = botId?.let { id -> state.bots.firstOrNull { it.id == id } }
@@ -268,11 +298,11 @@ fun PhonesScreen(model: AppModel, onBack: () -> Unit) {
     var removing by remember { mutableStateOf<Device?>(null) }
     LaunchedEffect(reload, ws.client) {
         devices = try {
-            Load.Ready((ws.client ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")).devices())
+            Load.Ready((ws.client ?: throw IllegalStateException("${ws.saved.shown} isn't connected")).devices())
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Load.Failed(reason(e, "Paired phones")) }
     }
     Column(Modifier.fillMaxSize().navigationBarsPadding().testTag("phones")) {
-        GlassTopBar("Paired phones", onBack, subtitle = ws.saved.place.label)
+        GlassTopBar("Paired phones", onBack, subtitle = ws.saved.shown)
         when (val d = devices) {
             Load.Loading -> Loading(Modifier.fillMaxWidth().padding(32.dp))
             is Load.Failed -> Empty("Phones unavailable", d.reason, Modifier.fillMaxWidth()) { TextButton(onClick = { reload++ }) { Text("Try again") } }
@@ -291,7 +321,7 @@ fun PhonesScreen(model: AppModel, onBack: () -> Unit) {
     removing?.let { device ->
         GlassDialog(
             "Remove ${device.name.ifBlank { "this phone" }}?",
-            "It can no longer reach ${ws.saved.place.label} until it is paired again.",
+            "It can no longer reach ${ws.saved.shown} until it is paired again.",
             onDismiss = { removing = null },
             confirm = DialogAction("Remove", "phones.remove.confirm", destructive = true) {
                 removing = null

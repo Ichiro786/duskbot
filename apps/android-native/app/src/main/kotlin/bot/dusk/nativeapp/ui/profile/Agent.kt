@@ -124,7 +124,7 @@ private fun <T> rememberLoad(ws: Workspace, key: Any, fetch: suspend (WorkspaceC
     var load by remember(key) { mutableStateOf<Load<T>>(Load.Waiting) }
     LaunchedEffect(key, attempt, ws.client) {
         val client = ws.client
-        if (client == null) { load = Load.Failed("${ws.saved.place.label} isn't connected"); return@LaunchedEffect }
+        if (client == null) { load = Load.Failed("${ws.saved.shown} isn't connected"); return@LaunchedEffect }
         load = Load.Waiting
         load = try { Load.Ready(fetch(client)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Load.Failed(reason(e)) }
     }
@@ -159,7 +159,7 @@ private fun ModelPage(ws: Workspace, bot: Bot, onBack: () -> Unit) {
         chosen = next
         scope.launch {
             try {
-                ws.client?.setModel(bot.id, bot.threadId, next) ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")
+                ws.client?.setModel(bot.id, bot.threadId, next) ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
                 snackbar.showSnackbar("${bot.name} now uses ${next.model ?: "the default model"}")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 chosen = before
@@ -252,7 +252,7 @@ private fun InstructionsPage(ws: Workspace, bot: Bot, onBack: () -> Unit) {
                             saving = true
                             scope.launch {
                                 try {
-                                    ws.client?.setSoul(bot.id, text) ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")
+                                    ws.client?.setSoul(bot.id, text) ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
                                     haptic(Haptic.CONFIRM)
                                     snackbar.showSnackbar("Instructions saved")
                                     retry()
@@ -327,7 +327,7 @@ private fun MemoryNote(ws: Workspace, bot: Bot, path: String, onBack: () -> Unit
                         Button(enabled = text != saved, onClick = {
                             scope.launch {
                                 try {
-                                    base = ws.client?.saveMemoryFile(bot.id, path, text, base) ?: throw IllegalStateException("${ws.saved.place.label} isn't connected")
+                                    base = ws.client?.saveMemoryFile(bot.id, path, text, base) ?: throw IllegalStateException("${ws.saved.shown} isn't connected")
                                     haptic(Haptic.CONFIRM)
                                     editing = false
                                     snackbar.showSnackbar("Saved")

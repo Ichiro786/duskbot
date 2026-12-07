@@ -95,67 +95,20 @@ fun FlatHeader(
     link: Link,
     places: List<Pair<String, String>>,
     active: String,
+    photo: androidx.compose.ui.graphics.ImageBitmap?,
     switchTo: (String) -> Unit,
     addPlace: () -> Unit,
     openSettings: () -> Unit,
     createBot: () -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Circle(Icons.Rounded.Person, "Settings and workspaces", style, openSettings, Modifier.testTag("home.settings"))
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (places.size > 1 || link !is Link.Online) {
-                    Row(
-                        Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).clickable(role = Role.Button, onClickLabel = "Switch workspace") { menu = true }
-                            .padding(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp).widthIn(max = 180.dp).testTag("home.place"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val dot = link.dot()
-                        Box(Modifier.size(8.dp).background(dot, CircleShape))
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        Icon(Icons.Rounded.UnfoldMore, null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
-                    }
-                }
-                PlaceMenu(menu, places, active, switchTo, addPlace) { menu = false }
-            }
-            if (style == FlatStyle.Pixel) NewBotPill(createBot) else Circle(Icons.Rounded.Add, "New bot", style, createBot, Modifier.testTag("home.newBot"))
-        }
+        HomeTopRow(
+            if (style == FlatStyle.Ink) HeaderLook.Glass else HeaderLook.Solid,
+            label, link, places, active, photo, Icons.Rounded.Person, switchTo, addPlace, openSettings, createBot,
+        )
         if (style == FlatStyle.Pixel) {
             Text("Your bots", style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 4.dp))
         }
-    }
-}
-
-@Composable
-private fun Circle(icon: ImageVector, label: String, style: FlatStyle, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val haptic = rememberHaptic()
-    val press = remember { MutableInteractionSource() }
-    val shape = CircleShape
-    Box(
-        modifier.size(52.dp).pressScale(press, 0.9f)
-            .let { if (style == FlatStyle.Ink) it.glass(shape) else it.clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh) }
-            .clip(shape)
-            .clickable(press, LocalIndication.current, role = Role.Button, onClickLabel = label) { haptic(Haptic.TAP); onClick() },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface) }
-}
-
-@Composable
-private fun NewBotPill(onClick: () -> Unit) {
-    val haptic = rememberHaptic()
-    val press = remember { MutableInteractionSource() }
-    Row(
-        Modifier.height(52.dp).pressScale(press, 0.94f).glass(CircleShape, elevated = false).clip(CircleShape)
-            .clickable(press, LocalIndication.current, role = Role.Button) { haptic(Haptic.TAP); onClick() }
-            .padding(start = 16.dp, end = 20.dp).testTag("home.newBot"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Add, null)
-        Spacer(Modifier.width(8.dp))
-        Text("New bot", style = MaterialTheme.typography.titleSmall)
     }
 }
 
