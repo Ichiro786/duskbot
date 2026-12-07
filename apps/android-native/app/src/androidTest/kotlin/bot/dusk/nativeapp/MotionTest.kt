@@ -35,6 +35,11 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class MotionTest {
+    private companion object {
+        /** Words in the newest message of the fixture's long chat, on screen once it opens. */
+        const val LEDGER_TEXT = "35 minutes"
+    }
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
     private val pkg = instrumentation.targetContext.packageName
@@ -129,11 +134,13 @@ class MotionTest {
                 Thread.sleep(1_500)
                 val style = preset.name.lowercase()
                 measure("$style.home.scroll") { fling(up = true, times = 3); fling(up = false, times = 3) }
+                saveShot("motion-$style-home")
                 measure("$style.chat.open") {
                     shell("am start -W -a android.intent.action.VIEW -d 'duskbot://open?bot=${Uri.encode(ledger)}' $pkg")
-                    device.wait(Until.hasObject(By.textStartsWith("Message")), 15_000)
+                    check(device.wait(Until.hasObject(By.textContains(LEDGER_TEXT)), 15_000)) { "Ledger's chat did not open" }
                     Thread.sleep(1_500)
                 }
+                saveShot("motion-$style-chat")
                 measure("$style.chat.scroll") { fling(up = false, times = 5); fling(up = true, times = 5) }
                 measure("$style.keyboard") {
                     repeat(3) {
@@ -192,7 +199,7 @@ class MotionTest {
                 Thread.sleep(900)
                 saveShot("$name-home")
                 shell("am start -W -a android.intent.action.VIEW -d 'duskbot://open?bot=${Uri.encode(ledger)}' $pkg")
-                device.wait(Until.hasObject(By.textStartsWith("Message")), 15_000)
+                check(device.wait(Until.hasObject(By.textContains(LEDGER_TEXT)), 15_000)) { "Ledger's chat did not open" }
                 Thread.sleep(1_200)
                 device.swipe(device.displayWidth / 2, device.displayHeight * 4 / 10, device.displayWidth / 2, device.displayHeight * 6 / 10, 20)
                 Thread.sleep(900)
