@@ -21,8 +21,11 @@
 
 ### Providers (Settings → Providers)
 
-- Every AI the workspace knows, ready ones first, with its version and model count, or why it isn't ready. From here
-  you can:
+- Laid out like the rest of Settings: a summary of how many are ready, then every AI the workspace knows, grouped
+  as Ready, Needs sign-in, Not installed, API key and Unavailable. Each row shows its version and model count, or why it
+  isn't ready.
+- Each provider opens its own page: its status, version, models and account, and its actions as rows. From there you
+  can:
   - install it, when the workspace can install it itself, with progress;
   - sign in by pasting a code (Claude) or with a device code;
   - sign out;

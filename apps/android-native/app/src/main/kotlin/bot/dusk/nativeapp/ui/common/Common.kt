@@ -219,9 +219,9 @@ fun Empty(title: String, body: String, modifier: Modifier = Modifier, action: (@
 }
 
 @Composable
-fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
+fun SettingRow(title: String, subtitle: String? = null, icon: ImageVector? = null, onClick: (() -> Unit)? = null, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
             .padding(horizontal = 20.dp, vertical = 14.dp),

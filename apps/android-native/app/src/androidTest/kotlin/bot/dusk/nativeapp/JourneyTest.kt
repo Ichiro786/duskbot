@@ -523,14 +523,15 @@ class JourneyTest {
         await("provider.claude")
         saveShot("50-providers")
         tag("provider.claude").performClick()
-        await("provider.sheet")
+        await("provider.detail")
         await("provider.check")
-        tag("provider.check").performClick()
+        tag("provider.check").performScrollTo().performClick()
         rule.waitUntil(120_000) { has("provider.note") }
+        tag("provider.note").performScrollTo()
         Thread.sleep(400)
         saveShot("51-provider-checked")
         back()
-        rule.waitUntil(10_000) { !has("provider.sheet") }
+        await("providers")
         back()
         await("settings")
         rule.onNode(hasText("Appearance")).performClick()
