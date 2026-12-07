@@ -397,6 +397,8 @@ fun Composer(
     onSent: () -> Unit,
     modifier: Modifier = Modifier,
     members: List<Bot> = emptyList(),
+    model: bot.dusk.nativeapp.protocol.ModelSelection? = null,
+    onModel: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -449,6 +451,7 @@ fun Composer(
         AnimatedVisibility(matches.isNotEmpty(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
             MentionChips(matches) { state.completeMention(it.name); focus.requestFocus() }
         }
+        if (onModel != null) ModelChip(model, enabled = online, onClick = onModel, modifier = Modifier.padding(start = 14.dp, top = 6.dp))
         ComposerBar(
             state = state,
             working = working,

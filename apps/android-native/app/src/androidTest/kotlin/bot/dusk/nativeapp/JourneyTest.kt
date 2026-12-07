@@ -533,6 +533,14 @@ class JourneyTest {
         openBot("Rivet")
         rule.waitUntil(30_000) { has("reply.actions") }
         saveShot("08-chat-tonal")
+        Espresso.closeSoftKeyboard()
+        tag("composer.model").performClick()
+        await("model.sheet")
+        rule.waitUntil(30_000) { has("model.done") || rule.onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(500)
+        saveShot("49-model-sheet")
+        back()
+        rule.waitUntil(10_000) { !has("model.sheet") }
         back()
         await("home")
 
