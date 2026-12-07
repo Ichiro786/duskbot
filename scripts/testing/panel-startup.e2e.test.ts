@@ -46,7 +46,7 @@ it.skipIf(!enabled)("paints the saved panel mascot with the first chat while eng
     // the boot cover closes its ring and fades once the first chat paints; a click waits for it like a person does
     await until("!document.querySelector('[data-boot-cover]:not([data-boot-cover=fading])')");
     await browser(["click", '[data-panel-tab="computer"]']);
-    await until("Boolean(document.querySelector('[data-panel-screen] [data-asleep-mascot]'))");
+    await until("Boolean(document.querySelector('[data-panel-screen] [data-waking-mascot]'))");
     await until("Boolean(document.querySelector('[data-inline-computer]'))");
     expect(computerReads).toBeGreaterThan(0);
     expect(held.size).toBeGreaterThan(0);
