@@ -97,8 +97,8 @@ class InteropTest {
         until("ready") { it is LiveEvent.Ready }
         client.browserAction(botId, viewer, BrowserInput.simple("take"))
         until("this phone drives") { it is LiveEvent.Control && it.controller == Controller.You }
-        val tall = until("a frame in the panel's shape") { it is LiveEvent.Frame && it.deviceWidth == 1280 } as LiveEvent.Frame
-        assertEquals(2175, tall.deviceHeight, "a 412×700 panel gets a 1280×2175 page")
+        client.browserAction(botId, viewer, BrowserInput.resize(412, 700))
+        until("a 412×700 panel gets a 1280×2175 page") { it is LiveEvent.Frame && it.deviceWidth == 1280 && it.deviceHeight == 2175 }
         client.browserAction(botId, viewer, BrowserInput.resize(800, 380))
         until("a frame in the new shape") { it is LiveEvent.Frame && it.deviceHeight == 608 }
         client.browserAction(botId, viewer, BrowserInput.simple("release"))
@@ -116,7 +116,9 @@ class InteropTest {
         private val pages = File(System.getProperty("dusk.interopPages") ?: "build/interop-pages").apply { mkdirs() }
         var viewer = ""
         var titles = listOf<String>()
+        var tabs = listOf<BrowserTab>()
         var frame: ByteArray? = null
+        var page = 0 to 0
         val addresses = mutableListOf<String>()
 
         suspend fun watch(what: String, ok: () -> Boolean) {
@@ -124,12 +126,14 @@ class InteropTest {
                 when (val event = events.receive()) {
                     is LiveEvent.Ready -> viewer = event.viewerId
                     is LiveEvent.Tabs -> {
+                        tabs = event.tabs
                         titles = event.tabs.filter { it.active }.map { it.title }
                         addresses += event.tabs.filter { it.active }.map { it.url }
                         heard += "${System.currentTimeMillis() - began}ms tabs ${event.tabs.map { "${it.title} @ ${it.url.take(48)}${if (it.active) " *" else ""}" }}"
                     }
                     is LiveEvent.Frame -> {
                         frame = event.jpeg
+                        page = (event.deviceWidth ?: 0) to (event.deviceHeight ?: 0)
                         if (viewer.isNotEmpty()) scope.launch { client.browserAction(botId, viewer, buildJsonObject { put("type", "ack"); put("seq", event.seq) }) }
                     }
                     is LiveEvent.Url -> {
@@ -152,9 +156,15 @@ class InteropTest {
 
         fun keep(name: String) { frame?.let { File(pages, "$name.jpg").writeBytes(it) } }
 
+        /** Takes the browser as a 412×700 phone and leaves it one tab, whatever the tests before left. */
         suspend fun open(url: String, newTab: Boolean = false, title: (String) -> Boolean) {
             until("ready") { viewer.isNotEmpty() }
             client.browserAction(botId, viewer, BrowserInput.simple("take"))
+            client.browserAction(botId, viewer, BrowserInput.resize(412, 700))
+            until("the tabs") { tabs.isNotEmpty() }
+            tabs.filter { !it.active }.forEach { client.browserAction(botId, viewer, BrowserInput.tab("tab-close", it.id)) }
+            until("one tab is left") { tabs.size == 1 }
+            titles = emptyList()
             client.browserAction(botId, viewer, if (newTab) BrowserInput.newTab(url) else BrowserInput.navigate(url))
             until("$url opened") { titles.any(title) }
             settle(2_000)
@@ -212,7 +222,8 @@ class InteropTest {
         val (client, view) = liveView(f, this)
         view.open("https://example.com/") { it.isNotBlank() && it != "Google" }
         view.keep("before-click")
-        val link = assertNotNull(blueAt(assertNotNull(view.frame, "a frame of example.com")), "example.com shows a link")
+        val seen = assertNotNull(blueAt(assertNotNull(view.frame, "a frame of example.com")), "example.com shows a link")
+        val link = seen.first * view.page.first to seen.second * view.page.second
         val at = view.addresses.size
         view.send(listOf(
             BrowserInput.mouse("mouseMoved", link.first, link.second),
@@ -228,7 +239,7 @@ class InteropTest {
         client.transport.close()
     }
 
-    /** The median of a frame's link-blue pixels, in the frame's own pixels, which are the page's at a device scale of 1. */
+    /** The median of a frame's link-blue pixels, as fractions of the frame's width and height. */
     private fun blueAt(jpeg: ByteArray): Pair<Float, Float>? {
         val image = javax.imageio.ImageIO.read(jpeg.inputStream())
         val xs = mutableListOf<Int>(); val ys = mutableListOf<Int>()
@@ -237,7 +248,7 @@ class InteropTest {
             val r = p shr 16 and 255; val g = p shr 8 and 255; val b = p and 255
             if (b - r > 45 && b - g > 30 && b > 90) { xs += x; ys += y }
         }
-        return if (xs.size < 12) null else xs.sorted()[xs.size / 2].toFloat() to ys.sorted()[ys.size / 2].toFloat()
+        return if (xs.size < 12) null else xs.sorted()[xs.size / 2].toFloat() / image.width to ys.sorted()[ys.size / 2].toFloat() / image.height
     }
 
     @Test fun typedCodeOverTheRelay() = runBlocking {
