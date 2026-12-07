@@ -199,15 +199,15 @@ fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, curs
         for ((index, block) in blocks.withIndex()) key(index) { when (block) {
             is Block.Paragraph -> if (cursor && index == blocks.lastIndex) {
                 Text(
-                    buildAnnotatedString { append(inlineOf(block.text, color)); append(" "); appendInlineContent(CURSOR, "●") },
+                    buildAnnotatedString { append(inline(block.text, color)); append(" "); appendInlineContent(CURSOR, "●") },
                     style = type.bodyLarge, color = color, inlineContent = mapOf(CURSOR to cursorContent(color)),
                 )
-            } else Text(inlineOf(block.text, color), style = type.bodyLarge, color = color)
-            is Block.Heading -> Text(inlineOf(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
+            } else Text(inline(block.text, color), style = type.bodyLarge, color = color)
+            is Block.Heading -> Text(inline(block.text, color), color = color, style = when (block.level) { 1 -> type.headlineSmall; 2 -> type.titleLarge; else -> type.titleMedium })
             is Block.Quote -> Row(Modifier.padding(vertical = 2.dp)) {
                 Box(Modifier.width(3.dp).height(20.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
                 Spacer(Modifier.width(10.dp))
-                Text(inlineOf(block.text, color), style = type.bodyLarge, color = color.copy(alpha = 0.8f))
+                Text(inline(block.text, color), style = type.bodyLarge, color = color.copy(alpha = 0.8f))
             }
             is Block.Item -> Row(Modifier.padding(start = (block.depth * 16).dp)) {
                 val bullet = when {
@@ -217,7 +217,7 @@ fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, curs
                     else -> "•"
                 }
                 Text(bullet, style = type.bodyLarge, color = color.copy(alpha = 0.7f), modifier = Modifier.widthIn(min = 22.dp))
-                Text(inlineOf(block.text, color), style = type.bodyLarge, color = color)
+                Text(inline(block.text, color), style = type.bodyLarge, color = color)
             }
             is Block.Code -> CodeBlock(block.language, block.code)
             is Block.Table -> TableBlock(block, color)
@@ -228,9 +228,6 @@ fun MarkdownText(text: String, color: Color, modifier: Modifier = Modifier, curs
 }
 
 private const val CURSOR = "cursor"
-
-@Composable
-private fun inlineOf(text: String, color: Color): AnnotatedString = remember(text, color) { inline(text, color) }
 
 private fun cursorContent(color: Color) = InlineTextContent(Placeholder(0.6.em, 0.6.em, PlaceholderVerticalAlign.Center)) { PulseDot(color, Modifier.fillMaxSize()) }
 
