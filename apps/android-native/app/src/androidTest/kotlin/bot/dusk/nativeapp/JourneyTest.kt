@@ -212,7 +212,15 @@ class JourneyTest {
         } catch (e: Throwable) {
             throw AssertionError("a tap at $link followed the link; browser.status reads \"${text("browser.status")}\"; the view said ${notices.ifEmpty { setOf("nothing") }}", e)
         }
-        Thread.sleep(2_500)
+        val linked = text("browser.status").substringAfter("· ")
+
+        tag("browser.addressbar").performClick()
+        rule.waitUntil(10_000) { seen("browser.address") }
+        tag("browser.address").performTextReplacement("en.wikipedia.org/wiki/Pixel_art")
+        tag("browser.address").performImeAction()
+        waitText("browser.status", "the address bar opened a page longer than the view") { it.endsWith("wikipedia.org") }
+        Espresso.closeSoftKeyboard()
+        Thread.sleep(3_500)
         val top = page()
         tag("browser.screen").performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.3f, durationMillis = 400) }
         Thread.sleep(2_500)
@@ -232,7 +240,7 @@ class JourneyTest {
         Thread.sleep(700)
         saveShot("31-browser-menu")
         tag("browser.menu.back").performClick()
-        waitText("browser.status", "Back in the menu went back") { it.endsWith("example.com") }
+        waitText("browser.status", "Back in the menu went back to $linked") { it.endsWith(linked) }
 
         tag("browser.control").performClick()
         waitText("browser.status", "Hand back left the browser to the bot") { !it.startsWith("You're in control") }
