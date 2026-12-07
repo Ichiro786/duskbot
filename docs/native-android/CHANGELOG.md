@@ -19,8 +19,13 @@
   - long press to drag;
   - swipe to scroll with momentum;
   - two fingers to zoom and pan.
-- A key row has Esc, Tab, arrows, Delete and Return.
+- A key row has Esc, Tab, arrows, Delete and Return. Delete and Return stay in view; the other keys scroll.
+- Typing sends each change once, so a word no longer arrives twice.
 - "You're in control" appears only when this phone holds the browser. **Hand back** stays handed back.
+- The workspace now shows titles a page sets after it loads, in every live view (a server change, backward
+  compatible).
+- Known issues: Return from the key row did not search on some CI emulator runs, and a tab can keep a blank or stale
+  title. Both are in [BROWSER.md](BROWSER.md).
 
 ### Sleeping Clouds
 
