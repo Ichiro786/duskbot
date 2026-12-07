@@ -120,7 +120,8 @@ class BrowserSession(private val scope: CoroutineScope, private val workspace: W
         sizing = scope.launch {
             delay(250)
             val (w, h) = wanted()
-            runCatching { client.browserAction(botId, id, BrowserInput.resize(w, h)) }
+            val sent = runCatching { client.browserAction(botId, id, BrowserInput.resize(w, h)) }
+            if (BuildConfig.DEBUG) Log.i(LOG_TAG, "${if (sent.isSuccess) "sent" else "refused"} resize to ${w}x$h")
         }
     }
 

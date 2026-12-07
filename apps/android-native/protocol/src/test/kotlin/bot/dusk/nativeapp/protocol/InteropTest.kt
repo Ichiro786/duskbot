@@ -192,7 +192,10 @@ class InteropTest {
     /** The same in a tab the start page opened, as a phone that sees no tabs yet opens it. */
     @Test fun typingReachesANewTab() = searches("dusknewtab", keyboardOpen = true, newTab = true)
 
-    private fun searches(word: String, keyboardOpen: Boolean, newTab: Boolean = false) = runBlocking {
+    /** The same with the keyboard's resize landing between the text and Return, as it can when the keyboard opens late. */
+    @Test fun typingSurvivesAResizeBeforeReturn() = searches("duskresize", keyboardOpen = false, resizeBeforeReturn = true)
+
+    private fun searches(word: String, keyboardOpen: Boolean, newTab: Boolean = false, resizeBeforeReturn: Boolean = false) = runBlocking {
         val f = fixture
         assumeTrue("no fixture", f != null)
         assumeTrue("the fixture has no browser", f!!.bool("browser") == true)
@@ -204,6 +207,10 @@ class InteropTest {
         }
         view.send(BrowserInput.text(word))
         view.settle(if (keyboardOpen) 500 else 2_000)
+        if (resizeBeforeReturn) {
+            view.send(listOf(BrowserInput.resize(412, 380)))
+            view.settle(600)
+        }
         view.keep("$word-typed")
         assertNotNull(view.frame, "a frame of the typed page")
         view.send(BrowserInput.key(BrowserInput.Key.Enter))
