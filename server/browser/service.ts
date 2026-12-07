@@ -42,6 +42,7 @@ export const LANE_BUSY = "Your previous browser call is still running; wait for 
 export const BROWSER_STUCK = `The browser engine is stuck. Press Restart in the Browser panel, or call ${RESTART_TOOL}, before using browser tools again.`;
 const RESTART_COST = "a restart closes every tab and loses page state such as form input";
 const PROBE_MS = 5_000;
+const RETITLE_CHECKS_MS = [250, 1_500, 4_000];
 const CAPACITY_WAIT_MS = 30_000;
 const SERVER_TAB_LIMIT = 32;
 const PROFILE_TAB_LIMIT = 8;
@@ -265,14 +266,30 @@ export class BrowserService {
       page.auth.answerable = () => profile.hub.answersAuth();
       run.offs.push(page.auth.onChange(() => profile.hub.offerAuthPrompt()));
       run.offs.push(page.dialogs.onOpen(() => profile.hub.broadcastControl()), page.dialogs.onClose(() => profile.hub.broadcastControl()));
-      run.offs.push(page.frames.onChange((change) => { if (change.frameId === page.frames.mainFrameId) profile.hub.urlChanged(tab); }));
-      run.offs.push(page.session.on("Page.navigatedWithinDocument", (params) => { if (params.frameId === page.frames.mainFrameId) profile.hub.urlChanged(tab); }));
+      // Chrome's targetInfoChanged follows the address, not the title, so titles are read back after adoption, navigations and loads.
+      const retitle = () => {
+        if (!profile.hub.size) return;
+        for (const ms of RETITLE_CHECKS_MS) setTimeout(() => void browser.refreshTargets().catch(() => undefined), ms).unref();
+      };
+      run.offs.push(page.onTitle(() => { if (profile.hub.size) profile.hub.titlesChanged(); }));
+      run.offs.push(page.frames.onChange((change) => {
+        if (change.frameId !== page.frames.mainFrameId) return;
+        profile.hub.urlChanged(tab);
+        retitle();
+      }));
+      run.offs.push(page.session.on("Page.navigatedWithinDocument", (params) => {
+        if (params.frameId !== page.frames.mainFrameId) return;
+        profile.hub.urlChanged(tab);
+        retitle();
+      }));
       run.offs.push(page.session.on("Page.loadEventFired", () => {
         if (profile.hub.size) void browser.refreshTargets().then(() => profile.hub.titlesChanged(), () => undefined);
+        retitle();
       }));
       run.offs.push(page.session.on("Page.frameStartedLoading", (params) => { if (params.frameId === page.frames.mainFrameId) profile.hub.loading(tab, true); }));
       run.offs.push(page.session.on("Page.frameStoppedLoading", (params) => { if (params.frameId === page.frames.mainFrameId) profile.hub.loading(tab, false); }));
       run.offs.push(page.fileChoosers.onChange(() => void profile.hub.offerFileChooser()));
+      retitle();
       if (opener && profile.control.holds(opener)) {
         profile.hub.popup(tab);
         browser.pin(page);
