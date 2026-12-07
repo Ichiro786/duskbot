@@ -20,6 +20,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -377,7 +378,11 @@ class JourneyTest {
             up()
         }
         rule.waitUntil(15_000) { layout().order.let { it.indexOf(loose[0].let { n -> ws.state.value.bots.first { b -> b.name == n }.id }) > it.indexOf(ws.state.value.bots.first { b -> b.name == loose[1] }.id) } }
-        Thread.sleep(400)
+        rule.waitForIdle()
+        val head = tag("home.reorder").getBoundsInRoot()
+        val first = rule.onNodeWithTag("reorder.${loose[1]}").getBoundsInRoot()
+        val second = rule.onNodeWithTag("reorder.${loose[0]}").getBoundsInRoot()
+        assertTrue("the rows settle in their new order, right under the header: $head $first $second", first.top >= head.bottom && first.top - head.bottom < 8.dp && (second.top - first.bottom).value in -1f..1f)
         saveShot("45-chats-reorder")
         tag("home.reorder.done").performClick()
         rule.waitUntil(10_000) { !has("home.reorder") }
