@@ -1,11 +1,20 @@
 package bot.dusk.nativeapp
 
+import android.app.Activity
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.HandlerThread
+import android.view.Display
+import android.view.FrameMetrics
+import android.view.Window
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -13,6 +22,7 @@ import bot.dusk.nativeapp.data.AppTheme
 import bot.dusk.nativeapp.data.Preset
 import bot.dusk.nativeapp.data.Settings
 import bot.dusk.nativeapp.data.ThemeMode
+import java.util.Collections
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -20,7 +30,7 @@ import org.junit.runner.RunWith
 
 /**
  * Frame timing while a person uses the app: real swipes and taps through UiAutomator with animations on, measured by
- * the system's own frame statistics (`dumpsys gfxinfo`) for each style. Needs a paired workspace with the fixture's
+ * the system's own frame statistics (`dumpsys gfxinfo`) and the window's FrameMetrics for each style. Needs a paired workspace with the fixture's
  * long chat (Ledger), so CI runs it after [JourneyTest]. Each result is reported as an instrumentation status line.
  */
 @RunWith(AndroidJUnit4::class)
@@ -35,9 +45,40 @@ class MotionTest {
         for (name in listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")) shell("settings put global $name $scale")
     }
 
+    private fun resumed(): Activity? {
+        var found: Activity? = null
+        instrumentation.runOnMainSync { found = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull() }
+        return found
+    }
+
+    /** Every frame the app's window draws, from the platform's per-window FrameMetrics (API 24+). */
+    private fun windowFrames(run: () -> Unit): List<Long> {
+        val durations = Collections.synchronizedList(mutableListOf<Long>())
+        val listener = Window.OnFrameMetricsAvailableListener { _, metrics, _ -> durations += metrics.getMetric(FrameMetrics.TOTAL_DURATION) }
+        val thread = HandlerThread("frames").apply { start() }
+        val window = resumed()?.window
+        instrumentation.runOnMainSync { window?.addOnFrameMetricsAvailableListener(listener, Handler(thread.looper)) }
+        try {
+            run()
+        } finally {
+            instrumentation.runOnMainSync { runCatching { window?.removeOnFrameMetricsAvailableListener(listener) } }
+            thread.quitSafely()
+        }
+        return synchronized(durations) { durations.toList() }
+    }
+
+    private fun summary(durations: List<Long>): String {
+        if (durations.isEmpty()) return "window=0"
+        val budget = (1_000_000_000.0 / instrumentation.targetContext.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).refreshRate).toLong()
+        val sorted = durations.sorted()
+        fun pct(p: Int) = sorted[((sorted.size - 1) * p) / 100] / 1_000_000
+        val over = durations.count { it > budget }
+        return "window=${durations.size} over=${over * 100 / durations.size}% w50=${pct(50)}ms w90=${pct(90)}ms w99=${pct(99)}ms"
+    }
+
     private fun measure(name: String, run: () -> Unit) {
         shell("dumpsys gfxinfo $pkg reset")
-        run()
+        val durations = windowFrames(run)
         val stats = shell("dumpsys gfxinfo $pkg")
         fun field(label: String) = Regex("$label: ([^\\n]+)").find(stats)?.groupValues?.get(1)?.trim().orEmpty()
         val line = listOf(
@@ -48,6 +89,7 @@ class MotionTest {
             "p99=" + field("99th percentile"),
             "slowUi=" + field("Number Slow UI thread"),
             "slowDraw=" + field("Number Slow issue draw commands"),
+            summary(durations),
         ).joinToString(" ")
         instrumentation.sendStatus(0, Bundle().apply { putString("frames", "$name $line") })
     }
