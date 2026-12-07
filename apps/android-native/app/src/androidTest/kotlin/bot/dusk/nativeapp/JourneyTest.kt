@@ -221,6 +221,7 @@ class JourneyTest {
         waitText("browser.status", "the address bar opened a page longer than the view") { it.endsWith("wikipedia.org") }
         Espresso.closeSoftKeyboard()
         Thread.sleep(3_500)
+        inControl()
         val top = page()
         tag("browser.screen").performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.3f, durationMillis = 400) }
         Thread.sleep(2_500)
