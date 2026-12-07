@@ -65,6 +65,21 @@ Offline then only read again, and the edge never wakes a home for a read. The te
 0.4.0 sends the wake to the edge only, sends a wake that never arrived again, and lets opening the app from Offline
 wake the Cloud too.
 
+## Waking through the dusk account
+
+A machine the provider paused through its API does not start on a visit to its address, so an edge wake alone can
+miss it. When this phone is signed in to the dusk account that owns the Cloud (Settings, Account), the wake also goes to
+the account service: `POST /api/cloud/desktop/wake {intent:"click"}` with the account's bearer token, plus
+`paused: true` when the edge answered with the provider's pause page. The service powers the Cloud on from the
+control plane, and with `paused` it first reconciles a machine the provider paused while the service still read it as
+running. The phone then sends the edge wake too and reads with the same bounded backoff.
+
+- The account's Clouds come from `GET /api/cloud/desktop/session`. Only Clouds the account owns, outside a team and
+  managed by dusk, count. A workspace matches one by its origin or one of its HTTPS routes.
+- When no route answers at all and the account says the Cloud sleeps, the phone shows Asleep instead of Offline, and
+  wakes it on open if the workspace's setting allows.
+- Signing out stops this. Pairing is not affected either way.
+
 ## States the person sees
 
 Shown in the connection banner and the home dot:
@@ -111,10 +126,14 @@ Several workspaces each have their own files, setting and loop. Only the active 
 | Open-to-wake follows the per-workspace setting | `WorkspaceWakeTest` | simulated |
 | Outbox order, dedupe, refusals, encoding, old files | `OutboxTest`, `RoomsTest` | unit |
 | A wake goes to the edge even when a dead LAN route and a dead tunnel are tried first; a wake that never arrived is sent again | `CloudPowerTest.theWakeGoesToTheEdgeWhateverRouteWorkedLast`, `aWakeIsNeverSentToALanAddressOrTheRelay`, `aWakeThatNeverArrivedIsSentAgain` (each fails on 0.3.0's routing) | simulated |
-| Against a real sleeping Cloud | not run: it needs a paid Cloud, which was not enabled | untested |
+| The account service wakes an owned Cloud, with `paused` for a provider-paused machine; only owned, non-team, managed Clouds count | `AccountTest.theSessionListsOnlyTheAccountsOwnCloudsAndWakesThem` (fake account service) | simulated |
+| A machine the provider paused wakes through the account; a Cloud the account says sleeps shows Asleep when no route answers | `WorkspaceWakeTest.aMachineTheProviderPausedWakesThroughTheAccount`, `aCloudTheAccountSaysSleepsShowsAsleepWhenNoRouteAnswers` | simulated |
+| Against a real sleeping Cloud or a suspended InstaBox | not run: it needs a paid Cloud and the owner's account, neither of which was available or approved | untested |
 
 ## Credit
 
 The sleep-and-wake experience follows the approach of Codync (Apache License 2.0, © 2026 Po Kai Lee). Its relay wakes
 a provider VM when a message arrives, and its client says "Sleeping · wakes when you message" and "Waking the
-computer…". No Codync code is included. dusk's wake runs on dusk's own edge contract, described above.
+computer…". No Codync code is included. dusk's wake runs on dusk's own edge contract, described above. For 0.4.0, Codync's
+site could not be reached from the build environment, so the 0.4.0 changes rest on dusk's own edge and account service
+code, not on a new reading of Codync.
