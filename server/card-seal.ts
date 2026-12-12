@@ -96,20 +96,23 @@ export function createCardSealer(options: { identity?: KeyObject } = {}) {
     /** Named values sealed for this process, for this purpose and target only, each at most `maxBytes`. */
     async openValues(sealed: SealedCardSecret, purpose: SealPurpose, target: readonly string[], allowed: readonly string[], maxBytes = 8192): Promise<Record<string, string>> {
       if (sealed.keyId !== keyId) throw new CardSealError("This server restarted since the app got its key. Save again.", 409, publicKey);
-      if (opened.has(sealed.encapsulatedKey)) throw new CardSealError("This sealed value was already used. Nothing was saved.", 409);
+      const enc = Buffer.from(sealed.encapsulatedKey, "base64url");
       let plain: Uint8Array;
       try {
         plain = new Uint8Array(await (await suite()).open(
-          { recipientKey: await recipient, enc: Buffer.from(sealed.encapsulatedKey, "base64url"), info: new TextEncoder().encode(SEALED_VALUE_INFO) },
+          { recipientKey: await recipient, enc, info: new TextEncoder().encode(SEALED_VALUE_INFO) },
           Buffer.from(sealed.ciphertext, "base64url"),
           sealedValueAAD(keyId, purpose, target),
         ));
       } catch {
         throw new CardSealError("The sealed value could not be verified for this change. Nothing was saved.");
       }
-      opened.add(sealed.encapsulatedKey);
-      if (opened.size > REPLAY_MEMORY) opened.delete(opened.values().next().value!);
       try {
+        // Compare canonical keys and claim the envelope atomically after the asynchronous open.
+        const replayKey = enc.toString("base64url");
+        if (opened.has(replayKey)) throw new CardSealError("This sealed value was already used. Nothing was saved.", 409);
+        opened.add(replayKey);
+        if (opened.size > REPLAY_MEMORY) opened.delete(opened.values().next().value!);
         let parsed: unknown;
         try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(plain)); } catch { parsed = null; }
         const values = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as { values?: unknown }).values : null;

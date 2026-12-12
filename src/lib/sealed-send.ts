@@ -32,6 +32,7 @@ export async function sendSealed<T>(
     try {
       return await send(await sealValues(named, key, purpose, target));
     } catch (error) {
+      if (purpose === "email.connect" && (!(error instanceof ApiError) || error.status !== 409)) throw error;
       const fresh = offeredKey(error);
       if (!fresh || fresh.keyId === key.keyId) throw error;
       current = Promise.resolve(fresh);

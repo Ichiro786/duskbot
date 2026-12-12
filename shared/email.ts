@@ -38,6 +38,8 @@ export interface EmailAccountView {
 
 /** GET /api/email. */
 export interface EmailStatus {
+  /** Connect accepts only an email.connect envelope for target []. Absent when unsupported. */
+  sealedConnect?: boolean;
   state: "unavailable" | "signed-out" | "connected";
   accounts: EmailAccountView[];
   /** Why it is unavailable here. */
