@@ -8,5 +8,15 @@
         "37:A3:AB:FC:08:7C:D8:73:AF:FA:08:40:57:83:B6:69:8F:AC:12:E6:D1:61:6E:B0:9E:5E:83:82:05:77:13:2D"
       ]
     }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "bot.dusk.nativeapp",
+      "sha256_cert_fingerprints": [
+        "DF:86:7B:D9:D9:1D:18:5E:69:68:92:E3:6F:BD:BF:A2:F3:01:AD:EB:D5:EB:A7:10:9B:EF:68:71:5B:19:10:77"
+      ]
+    }
   }
 ]
