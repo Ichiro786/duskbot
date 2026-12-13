@@ -54,3 +54,12 @@ describe("an API key saved through a relay", () => {
     expect(sends).toHaveLength(1);
   });
 });
+
+it("does not resend email credentials on replay or a non-conflict key offer", async () => {
+  fx.api.mockResolvedValue({ sealKey: sealKey("original") });
+  for (const error of [new ApiError("replay", 409), new ApiError("refused", 400, { sealKey: sealKey("unexpected") })]) {
+    const send = vi.fn().mockRejectedValue(error);
+    await expect(sendSealed("email.connect", [], { password: "synthetic" }, send)).rejects.toBe(error);
+    expect(send).toHaveBeenCalledOnce();
+  }
+});

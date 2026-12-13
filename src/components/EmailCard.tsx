@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { sendSealed } from "@/lib/sealed-send";
 import { api } from "@/state/store";
 import { t } from "@/lib/i18n";
 import type { EmailConnectAnswer, EmailServerFields, EmailStatus } from "../../shared/email";
@@ -60,7 +61,9 @@ export function EmailCard({ refreshKey = 0, onConnection, guided = false }: {
     setError(null);
     setDone(null);
     try {
-      const answer = await api("/api/email/accounts", { method: "POST", body: JSON.stringify({ address: address.trim(), password, ...server }) }) as EmailConnectAnswer;
+      const settings = Object.fromEntries(Object.entries(server).map(([name, value]) => [name, String(value)]));
+      const answer = await sendSealed("email.connect", [], { address: address.trim(), password, ...settings }, (sealed) =>
+        api<EmailConnectAnswer>("/api/email/accounts", { method: "POST", body: JSON.stringify({ sealed }) }));
       if (!answer.ok) {
         setError(answer.error);
         if (answer.needsServer) setNeedsServer(true);

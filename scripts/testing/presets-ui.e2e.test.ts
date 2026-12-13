@@ -7,6 +7,7 @@ import { waitForExit } from "../../server/testing/cleanup.ts";
 import { runControlDusk } from "../control-dusk.ts";
 import { request } from "../mcp-server.ts";
 import { UI_TOOLS_DIR } from "./control-dusk-ui.ts";
+import { clickByName } from "./grok-nav.ts";
 import { openTemplatesWhenFree } from "./grok-templates.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -62,7 +63,8 @@ describe("Preset bots in the real renderer", () => {
 
     await expect.poll(snapshot, { timeout: 10_000 }).toContain('button "You"');
     await openTemplatesWhenFree(ui);
-    await click("Import");
+    await clickByName(ui, "Import", "tab");
+    await expect.poll(async () => evaluate(`Boolean(document.querySelector('[role=dialog] input[type=file]'))`), { timeout: 30_000 }).toBe(true);
     await evaluate(`(() => { const input = document.querySelector('[role=dialog] input[type=file]'); const transfer = new DataTransfer(); transfer.items.add(new File([${JSON.stringify(presetText)}], 'sky-1.0.0.dusk.json', { type: 'application/json' })); input.files = transfer.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     await expect.poll(snapshot, { timeout: 10_000 }).toContain("Preset bots and skills · no section");
     const preview = await snapshot();

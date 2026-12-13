@@ -38,3 +38,14 @@ test('the hero offers a phone its own app and the link for its computer, not a c
   assert.match(js, /if \(key === 'phone'\) \{[\s\S]*?main\.href = app\.href/);
   assert.match(js, /'get the app'/);
 });
+
+test('both Android release packages can handle dusk.bot links', () => {
+  const statements = JSON.parse(read('public', 'landing', '.well-known', 'assetlinks.json'));
+  for (const name of ['bot.dusk.mobile', 'bot.dusk.nativeapp']) {
+    const statement = statements.find(({ target }) => target.namespace === 'android_app' && target.package_name === name);
+    assert.ok(statement?.relation.includes('delegate_permission/common.handle_all_urls'), name);
+    const fingerprints = statement.target.sha256_cert_fingerprints;
+    assert.ok(fingerprints.length);
+    for (const fingerprint of fingerprints) assert.match(fingerprint, /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+  }
+});

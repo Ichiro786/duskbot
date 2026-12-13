@@ -107,6 +107,23 @@ Checked on 2026-11-25:
     and stays without push until it is updated.
 - A server with its own keys never uses the relay for that service.
 
+## Native Android builds
+
+To use the shared relay, register `bot.dusk.nativeapp` as a separate Android app in Firebase project
+`dusk-bot-514309`. Keep the existing `bot.dusk.mobile` registration. Each suffixed application ID needs
+its own registration. For the matching package, set all four public build inputs in the native repository.
+
+| Build input | Source in the Firebase Android configuration |
+| --- | --- |
+| `DUSK_FCM_APP_ID` | Matching client's `client_info.mobilesdk_app_id` |
+| `DUSK_FCM_API_KEY` | Matching client's `api_key[].current_key` |
+| `DUSK_FCM_PROJECT_ID` | `project_info.project_id` |
+| `DUSK_FCM_SENDER_ID` | `project_info.project_number` |
+
+Keep service account credentials on the sender. With all four inputs absent, the native app uses event-stream
+notifications only. To check delivery, pair a configured build, allow notifications, background the app and run
+`duskbot push test` on the paired workspace.
+
 ## Where the keys are
 
 - Firebase project `dusk-bot-514309` (the Google Cloud project of the same id, account siddz.dev), Android app

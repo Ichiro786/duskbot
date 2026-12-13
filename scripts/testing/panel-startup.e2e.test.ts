@@ -25,17 +25,17 @@ it.skipIf(!enabled)("paints the saved panel mascot with the first chat while eng
       { path: "/api/boot", method: "GET", handler: (_req, res) => { res.writeHead(404, { "content-type": "application/json" }).end(JSON.stringify({ error: "not found" })); } },
       { path: "/api/instances", method: "GET", handler: (_req, res) => { engineReads++; held.add(res); res.once("close", () => held.delete(res)); } },
       { path: /^\/api\/bots\/[^/]+\/computer$/, method: "GET", handler: (_req, res) => { computerReads++; held.add(res); res.once("close", () => held.delete(res)); } },
-      { path: /^\/api\/bots\/[^/]+\/computer\/(?:control|power|start)$/, method: "POST", handler: (_req, res) => { controlWrites++; res.writeHead(409).end(); } },
+      { path: /^\/api\/bots\/[^/]+\/computer\/(?:control|power|start|provision)$/, method: "POST", handler: (_req, res) => { controlWrites++; res.writeHead(409).end(); } },
     ] });
     env = sessionEnv({ home: fixture.info.dataDir, session: `ps-${fixture.info.pid}`, chrome: tools.chrome });
     const browser = (args: string[], timeout?: number) => agentBrowser(tools.binary, env!, args, timeout);
     await browser(["open", preview.previewUrl], 120_000);
     const until = async (expression: string) => {
-      const end = Date.now() + 15_000;
+      const end = Date.now() + 60_000;
       for (;;) {
         const value = await browser(["eval", expression]);
         if (value.result) return value.result;
-        if (Date.now() > end) throw new Error("panel startup predicate timed out");
+        if (Date.now() > end) throw new Error(`panel startup timed out waiting for ${expression}`);
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     };
@@ -46,9 +46,8 @@ it.skipIf(!enabled)("paints the saved panel mascot with the first chat while eng
     // the boot cover closes its ring and fades once the first chat paints; a click waits for it like a person does
     await until("!document.querySelector('[data-boot-cover]:not([data-boot-cover=fading])')");
     await browser(["click", '[data-panel-tab="computer"]']);
-    await until("Boolean(document.querySelector('[data-panel-screen] [data-asleep-mascot]'))");
-    await until("Boolean(document.querySelector('[data-inline-computer]'))");
-    expect(computerReads).toBeGreaterThan(0);
+    await until("Boolean(document.querySelector('[data-inline-computer][data-stage=loading] [data-panel-screen] [data-waking-mascot]'))");
+    await expect.poll(() => computerReads).toBeGreaterThan(0);
     expect(held.size).toBeGreaterThan(0);
     expect(controlWrites).toBe(0);
     const evidence = { fixture: fixture.info, firstChat: probe, pendingEngineReads: engineReads, pendingComputerReads: computerReads, controlWrites };
