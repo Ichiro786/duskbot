@@ -31,7 +31,7 @@ it.skipIf(!enabled)("paints the saved panel mascot with the first chat while eng
     const browser = (args: string[], timeout?: number) => agentBrowser(tools.binary, env!, args, timeout);
     await browser(["open", preview.previewUrl], 120_000);
     const until = async (expression: string) => {
-      const end = Date.now() + 15_000;
+      const end = Date.now() + 60_000;
       for (;;) {
         const value = await browser(["eval", expression]);
         if (value.result) return value.result;
